@@ -18,12 +18,14 @@
     "./streamlabs": "./src/platforms/streamlabs/index.ts",
     "./youtube-innertube": "./src/platforms/youtube/innertube.ts",
     "./relay": "./src/relay/index.ts",
-    "./server": "./src/relay/server.ts"
+    "./server": "./src/relay/server.ts",
+    "./companion": "./src/companion/launcher.ts"
   },
   "scripts": {
     "build:browser": "node scripts/build-browser.mjs",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "build:companion": "node scripts/build-companion.mjs"
   },
   "devDependencies": {
     "esbuild": "0.28.2",

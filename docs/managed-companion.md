@@ -1,0 +1,85 @@
+# Managed local companion (development checkpoint)
+
+Decision: zero manual service management, not zero background services.
+Prefer direct browser transports when sufficient. Where a Node/native
+transport is useful, a desktop/OBS host should start and own it automatically.
+No required hosted relay, system daemon, shell command, or terminal window.
+
+## Current implementation
+
+`pnpm build:companion` builds `dist/companion.mjs` and
+`dist/companion-launcher.mjs`. This is a development build, not an OBS plugin
+or self-contained installer. The build requires Node 24 and the existing
+lockfile-resolved dependencies. TikTok requires the optional host dependency
+`tiktok-live-connector@2.4.0` and may require signing configuration. Do not
+redistribute npm bundles or a Node runtime without packaging/license review.
+
+The Node-only `@myrqyry/chatbus/companion` launcher starts the child with
+an absolute installed entry path and optional explicit runtime path, no shell,
+and three private pipes. Concurrent acquisitions of one manager coalesce
+to one child. Each lease has the endpoint, local capability token, an
+`exited` promise, and idempotent async release. Last release ends stdin;
+the child closes its relay and provider sessions and exits. Parent pipe
+loss also exits the child; the manager bounds normal shutdown with a kill
+deadline. Unexpected exit invalidates that generation; a subsequent
+acquisition starts a fresh generation. Active consumers must reconnect
+after exit; automatic reconnect/backoff at the host layer is not yet wired.
+
+## Native host protocol
+
+The executable is Node plus the built companion entry. Keep stdin open for
+the desired process lifetime. Read the first newline-delimited stdout JSON
+object (`type: ready`, `protocol: 1`, `origin`, `token`); treat it as
+private and validate it. Do not log it, expose it to browser scripts, embed
+it in overlay URLs, write it to disk, or accept it from untrusted sources.
+Drain remaining stdout/stderr without forwarding potentially sensitive
+provider output. EOF on stdin, SIGTERM or SIGINT initiates teardown.
+
+The child binds an OS-assigned port on 127.0.0.1 only. Native clients open
+`/api/chatbus/live` using the existing Chatbus relay protocol, with exact
+local Origin and `Authorization: Bearer <token>` HTTP upgrade header.
+The randomly generated per-process capability is checked in constant time;
+untrusted origins, invalid Host, non-loopback peer or wrong token are
+rejected. HTTP routes return 404; there is no cross-origin browser bridge,
+unauthenticated discovery endpoint, provider credential input or persistent
+server. This is a local-process boundary, not a defense against malware
+already running as the same user.
+
+The room pool normalizes public Kick and TikTok channels, preserves
+case-sensitive YouTube video IDs, shares one provider per room, retains
+only current connection state, and does not replay previously received
+events to later clients. No OAuth is routed through this service. Twitch
+continues to use the already-verified direct browser transport; the
+companion supports Kick, optional public YouTube InnerTube, and optional
+TikTok. Only Kick has been verified live through this process.
+Provider errors and authorization requirements remain provider-specific.
+Do not assume TikTok signing is free or that unofficial public readers
+are stable or equivalent to official event APIs.
+
+## Next integration boundary
+
+One OBS process should own one launcher/broker, acquired by its interested
+plugins rather than one child per source. A native Qt/QProcess adapter
+should resolve a packaged runtime, supervise startup asynchronously,
+expose health/reconnect and stop on last release/unload. A deliberate,
+authenticated local bridge or same-origin local host is needed before
+browser sources can consume it. Keep standalone GitHub Pages functional;
+do not expose a localhost service automatically to arbitrary websites.
+Cross-process discovery, shared ownership across separate application
+processes, active crash reconnection, actual OBS module and platform
+installer packages remain unfinished. Do not claim end-user zero-setup
+until installation and real OBS launch/unload are tested.
+
+## Verification, 2026-11-28
+
+- Eight new tests: normalized room identity, single provider startup,
+  surviving clients and final close, pending setup cancellation, real socket
+  authorization, on-demand child launch/coalescing, restart after child exit,
+  real owner death/pipe EOF, and startup failure recovery (some tests cover
+  multiple assertions).
+- All 382 tests, typecheck, browser build and companion build pass.
+- `node scripts/companion-live-smoke.mjs` used the actual built child and two
+  authenticated native WebSocket clients with live Kick chat (gaules).
+  Both received common real message IDs; the surviving client continued
+  receiving after the first release, and the final release stopped the
+  process. No actual OBS plugin, live YouTube or live TikTok test yet.

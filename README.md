@@ -47,6 +47,14 @@ The GitHub Pages site serves the rolling browser module; use the
 commit-specific CI artifact or pin a source commit for reproducible apps.
 The static library is not a hosted chat relay.
 
+## Optional managed local companion
+
+For native hosts that need Node-only public chat, the development companion
+starts on demand, shares provider connections and stops with its owner.
+It is a local authenticated relay, not a hosted service. The native OBS
+integration and bundled runtime installer are not yet implemented.
+See [managed companion lifecycle and host protocol](docs/managed-companion.md).
+
 ## Multi-platform connection manager
 
 Individual connectors remain usable directly, but `createChatBus()` provides a
