@@ -9,13 +9,17 @@ a known `liveChatId` directly.
 ## Authentication and lifecycle
 
 Exactly one usable credential is required: an API key or OAuth access token.
-OAuth is sent as a bearer header; an API key is supplied as the request key.
+OAuth is sent as a bearer header; an API key is supplied as the request key
+or, with `apiKeyHeader: true`, the `X-Goog-Api-Key` header.
 Chatbus does not own OAuth login, refresh-token storage, or desktop credential
 persistence.
 
 The connector reports `connecting`, `connected`, `reconnecting`, and
 `disconnected` states. Transient request failures (including rate limiting) use
-bounded exponential backoff. Terminal chat errors such as `liveChatEnded`,
+bounded exponential backoff, never shorter than the last valid provider
+poll interval or a longer Retry-After. Missing or invalid intervals retain the
+last known valid cadence. Long delays remain abortable without timer overflow.
+Terminal chat errors such as `liveChatEnded`,
 `liveChatDisabled`, and `liveChatNotFound` stop instead of reconnecting forever;
 `liveChatEnded` also emits a structured chat-ended event. `AbortSignal` and
 `connection.close()` stop polling.

@@ -423,6 +423,44 @@ describe('YouTube live chat transport', () => {
     handle.close();
   });
 
+  it('retains the last provider cadence across rate-limit errors and invalid intervals',async()=>{
+    vi.useFakeTimers();
+    const fetchMock=vi.fn()
+      .mockResolvedValueOnce(Response.json({nextPageToken:'next',pollingIntervalMillis:20000,items:[]}))
+      .mockResolvedValueOnce(Response.json({error:{errors:[{reason:'rateLimitExceeded'}]}},{status:403,headers:{'Retry-After':'2'}}))
+      .mockResolvedValueOnce(Response.json({nextPageToken:'next2',pollingIntervalMillis:'invalid',items:[]}))
+      .mockResolvedValueOnce(Response.json({items:[],offlineAt:'2026-11-28T00:00:00Z'}));
+    vi.stubGlobal('fetch',fetchMock);
+    const connection=await connectYouTubeChat({liveChatId:'live-1',apiKey:'test-key',minPollMs:10000,onEvent:()=>{}});
+    await vi.advanceTimersByTimeAsync(20000);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(19999);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(String(fetchMock.mock.calls[2]![0])).toContain('pageToken=next');
+    await vi.advanceTimersByTimeAsync(19999);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+    expect(String(fetchMock.mock.calls[3]![0])).toContain('pageToken=next2');
+    connection.close();
+  });
+
+  it('does not overflow a long provider wait and aborts it on close',async()=>{
+    vi.useFakeTimers();
+    const fetchMock=vi.fn().mockResolvedValue(Response.json({nextPageToken:'next',pollingIntervalMillis:3_000_000_000,items:[]}));
+    vi.stubGlobal('fetch',fetchMock);
+    const connection=await connectYouTubeChat({liveChatId:'live-1',apiKey:'test-key',onEvent:()=>{}});
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(2_147_483_647);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    connection.close();
+    await vi.advanceTimersByTimeAsync(3_000_000_000);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
   it('honors YouTube Retry-After before retrying a rate-limited official request', async () => {
     vi.useFakeTimers();
     const fetchMock = vi.fn()

@@ -125,7 +125,7 @@ export async function resolveYouTubeLiveChat(
   };
 }
 
-const waitFor = (ms: number, signal: AbortSignal): Promise<void> => new Promise((resolve, reject) => {
+const waitChunk = (ms: number, signal: AbortSignal): Promise<void> => new Promise((resolve, reject) => {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const cleanup = () => signal.removeEventListener('abort', abort);
   const finish = () => {
@@ -141,6 +141,12 @@ const waitFor = (ms: number, signal: AbortSignal): Promise<void> => new Promise(
   signal.addEventListener('abort', abort, { once: true });
   timer = setTimeout(finish, ms);
 });
+
+const waitFor = async (ms:number,signal:AbortSignal):Promise<void> => {
+  // Browser and Node timers have a signed 32-bit delay limit.
+  while(ms>2_147_483_647){await waitChunk(2_147_483_647,signal);ms-=2_147_483_647;}
+  await waitChunk(ms,signal);
+};
 
 const isAbort = (error: unknown): boolean =>
   error instanceof DOMException && error.name === 'AbortError';
@@ -174,6 +180,7 @@ export async function connectYouTubeChat(options: YouTubeConnectOptions): Promis
   let connected = false;
   let firstPage = true;
   let reconnectAttempt = 0;
+  let providerPollMs = 0;
   let offlineEventSent = false;
   const seen = new Set<string>();
   let activePoll:ChatEvent|undefined,lastPollSignature='',lastPollAt=0;
@@ -284,7 +291,10 @@ export async function connectYouTubeChat(options: YouTubeConnectOptions): Promis
           break;
         }
 
-        const pollMs = Math.max(MIN_POLL_MS,Number.isFinite(options.minPollMs)?options.minPollMs!:0, payload.pollingIntervalMillis ?? DEFAULT_POLL_MS);
+        const interval=payload.pollingIntervalMillis;
+        // Keep the last valid provider cadence when a response omits it or is malformed.
+        if(typeof interval==='number'&&Number.isSafeInteger(interval)&&interval>0)providerPollMs=interval;
+        const pollMs = Math.max(MIN_POLL_MS,Number.isFinite(options.minPollMs)?options.minPollMs!:0,providerPollMs||DEFAULT_POLL_MS);
         await waitFor(pollMs, controller.signal);
       } catch (error) {
         if (controller.signal.aborted || isAbort(error)) break;
@@ -308,7 +318,7 @@ export async function connectYouTubeChat(options: YouTubeConnectOptions): Promis
         }
         connected = false;
         options.onStateChange?.('reconnecting');
-        const backoffMs = Math.max(Number.isFinite(options.minPollMs)?options.minPollMs!:0,Math.min(1_000 * (2 ** reconnectAttempt++), MAX_RECONNECT_MS));
+        const backoffMs = Math.max(providerPollMs,Number.isFinite(options.minPollMs)?options.minPollMs!:0,Math.min(1_000 * (2 ** reconnectAttempt++), MAX_RECONNECT_MS));
         const retryDelay = error instanceof YouTubeApiError &&
           (error.status === 429 || error.status === 503 || error.status===403)
           ? error.retryAfterMs : undefined;
