@@ -56,19 +56,31 @@ Provider errors and authorization requirements remain provider-specific.
 Do not assume TikTok signing is free or that unofficial public readers
 are stable or equivalent to official event APIs.
 
-## Next integration boundary
+## Integration boundary — corrected product direction
 
-One OBS process should own one launcher/broker, acquired by its interested
-plugins rather than one child per source. A native Qt/QProcess adapter
-should resolve a packaged runtime, supervise startup asynchronously,
-expose health/reconnect and stop on last release/unload. A deliberate,
-authenticated local bridge or same-origin local host is needed before
-browser sources can consume it. Keep standalone GitHub Pages functional;
-do not expose a localhost service automatically to arbitrary websites.
-Cross-process discovery, shared ownership across separate application
-processes, active crash reconnection, actual OBS module and platform
-installer packages remain unfinished. Do not claim end-user zero-setup
-until installation and real OBS launch/unload are tested.
+Overlay Kit is a browser-source application, not a native OBS plugin.
+The normal user journey is configure an overlay, copy its URL, and use
+it as an ordinary browser source. No separate companion installation,
+runtime setup, startup action, service configuration, or process
+management is acceptable. The existence of a supporting service should
+be invisible during normal use.
+
+GitHub Pages cannot launch a native process. Prefer browser-native
+transports and workers there. If a feature requires a backend, evaluate
+the existing hosted application path, with its lifecycle managed behind
+the scenes; do not advertise that capability as available on static
+Pages until verified. A future local edition must bundle and own any
+necessary runtime as part of the product itself, not ask users to
+install a separate helper. Preserve local-first processing where feasible.
+
+The managed companion remains a reusable internal development component,
+not a required product dependency. OBS native integration is deferred
+unless a distinct feature needs it (for example, richer native OBS
+event data). OBS remains a browser-source consumer in the current scope.
+No compulsory localhost bridge, exposed credentials, or new service
+installation workflow. Active crash reconnection and packaged runtime
+integration remain unfinished. Validate the actual end-to-end user
+journey before claiming invisible lifecycle management.
 
 ## Verification, 2026-11-28
 
