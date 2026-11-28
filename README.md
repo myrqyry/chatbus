@@ -25,8 +25,10 @@ The scheduled workflow refreshes the descriptor twice daily; failures retain
 the last deployed site, with a 48-hour freshness limit for Kick metadata.
 Other origins must be allowed to fetch the descriptor or supply a trusted
 descriptor loader via `createBrowserChatSource({loadKickPublicTransport})`.
-Optional official YouTube chat can run in a browser with a caller-owned Data API v3 key: `createBrowserChatSource({youtubeApiKey})`. It sends the key only to Google in an API header, skips initial history, honors YouTube polling cadence with a 10-second minimum, and stops on quota/authentication errors. Use a dedicated website- and API-restricted key, never an unrestricted or shared project key. Quota is per user project. Live credentialed browser delivery is not yet verified against a real key. Public YouTube InnerTube and TikTok still require a Node host. The authenticated
-connectors remain available from their existing entrypoints.
+Optional official YouTube chat can run in a browser with a caller-owned Data API v3 key: `createBrowserChatSource({youtubeApiKey})`. It sends the key only to Google in an API header, skips initial history, honors YouTube polling cadence with a 10-second minimum, and stops on quota/authentication errors. Use a dedicated website- and API-restricted key, never an unrestricted or shared project key. Quota is per user project. Live credentialed browser delivery is not yet verified against a real key. Public YouTube InnerTube and TikTok still require a Node host. Authenticated connectors remain available from their existing entrypoints.
+An explicit caller-owned broadcaster token can now use the browser-native
+EventSub adapter; see [browser Twitch authorization](docs/browser-twitch-auth.md).
+This is a library development checkpoint, not a deployed sign-in flow.
 
 ```ts
 import { createBrowserChatSource } from '@myrqyry/chatbus/browser';

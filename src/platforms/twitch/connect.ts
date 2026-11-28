@@ -58,6 +58,8 @@ export async function connectTwitchChat(options: TwitchConnectOptions): Promise<
     userId: options.userId,
     signal: options.signal,
   });
+  if (options.signal?.aborted) throw new DOMException('The operation was aborted.', 'AbortError');
+  if(options.requireBroadcasterOwner && (auth.login?.toLowerCase()!==channelName.toLowerCase() || options.broadcasterUserId!==auth.userId)) throw new Error('Twitch authorization does not match the broadcaster');
   const missingScopeRequirements = twitchSubscriptionMissingScopeRequirements(
     requestedSubscriptions,
     auth.scopes ?? [],

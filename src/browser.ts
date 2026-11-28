@@ -73,3 +73,5 @@ export {connectTwitchIrcChat,fetchChannelEmotesDetailed};
 export {toSocialSignal} from './social/signal';
 export type {ChatEvent,ChatConnectionState} from './types/chat';
 export type {EmoteSet} from './types/emotes';
+
+export {connectBrowserTwitchBroadcaster,type BrowserTwitchBroadcasterOptions,type BrowserTwitchAuthorizationLoss} from './platforms/twitch/browser-auth';

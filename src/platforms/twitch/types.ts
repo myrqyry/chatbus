@@ -236,6 +236,8 @@ export interface TwitchConnectOptions {
   subscriptions?: TwitchEventSubSubscriptionType[];
   /** Opt in to eligible read-only events for the authenticated broadcaster. */
   broadcasterEvents?: boolean;
+  /** Browser caller must be the authorized broadcaster, not an arbitrary channel. */
+  requireBroadcasterOwner?: boolean;
   /** Read current broadcaster widget/reward state after subscriptions establish. */
   hydrateBroadcasterState?: boolean;
   /** Authoritative Twitch EventSub session audit cadence; 0 disables; default five minutes. */
