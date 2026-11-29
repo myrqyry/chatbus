@@ -48,3 +48,17 @@ Qualification: mocked HTTP contracts and real connector code using a
 synthetic EventSub WebSocket boundary, including stale startup/live-end
 ordering; full automated suite, typecheck and browser ESM build. No
 authenticated production Twitch request or actual OBS widget test.
+
+## Authorized pin watcher
+
+The broadcaster opt-in now starts a pin observer after EventSub is connected,
+only with an existing pin-read/manage grant and matching broadcaster identity.
+A single sequential GET runs immediately and every 30 seconds; failed reads
+back off to 60/120 seconds. Successful empty responses emit a removal for the
+previously observed pin. Errors do not imply unpin. Message deletes invalidate
+matching pin IDs, including in-flight reads; a bounded 256-ID tombstone set
+is cleared on an authoritative empty observation or connection reset.
+Disconnect/handoff cancels the read and clears current pin state; reconnect
+starts a fresh observation. Explicit close cancels without late callbacks.
+The consumer should limit the freshness of observed state independently
+of provider expiry. No write scopes or operations are required.

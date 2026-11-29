@@ -1,7 +1,8 @@
 import type { ChatEvent } from '../../types/chat';
 import { resolveTwitchChannel, resolveTwitchEventSubAuth } from './auth';
 import { fetchTwitchBroadcasterState } from './broadcaster-state';
-import { fetchTwitchSharedChatState } from './current-chat-state';
+import { createTwitchPinWatch } from './pin-watch';
+import { fetchTwitchPinnedMessage, fetchTwitchSharedChatState } from './current-chat-state';
 import { fetchTwitchCheermotes } from './cheermotes';
 import { normalizeTwitchHypeTrainEvent } from './hypeTrain';
 import { normalizeTwitchEventSubNotification } from './normalize';
@@ -116,6 +117,8 @@ export async function connectTwitchChat(options: TwitchConnectOptions): Promise<
   const requestController = new AbortController();
   const onAbortRequest = () => requestController.abort();
   options.signal?.addEventListener('abort', onAbortRequest, { once: true });
+  const pinWatch=options.broadcasterEvents&&options.hydrateBroadcasterState&&auth.userId===channel.id&&auth.scopes?.some(s=>s==='moderator:read:chat_messages'||s==='moderator:manage:chat_messages')
+    ?createTwitchPinWatch(channel,signal=>fetchTwitchPinnedMessage(auth,channel,{signal}),options.onEvent):undefined;
   let stopped = false;
   let sessionId: string | undefined;
   let socketConnected = false;
@@ -198,6 +201,7 @@ export async function connectTwitchChat(options: TwitchConnectOptions): Promise<
   };
 
   const stopAudit = () => {
+    pinWatch?.stop();
     stopped = true;
     socketConnected = false;
     requestController.abort();
@@ -239,6 +243,7 @@ export async function connectTwitchChat(options: TwitchConnectOptions): Promise<
     )) return;
     // This connector receives from authenticated live EventSub. Pure
     // normalizers remain replay-safe and do not invent live provenance.
+    if(event?.type==='message-delete'&&event.channelId===channel.id){const id=(event.data as {messageId?:string})?.messageId;if(id)pinWatch?.deleted(id);}
     if (event){hydrationSeen?.add(hydrationKey(event));options.onEvent({ ...event, origin: 'live' });}
   };
 
@@ -281,6 +286,7 @@ export async function connectTwitchChat(options: TwitchConnectOptions): Promise<
     onStateChange: (state) => {
       socketConnected = state === 'connected';
       options.onStateChange?.(state);
+      if(!stopped){if(socketConnected)pinWatch?.start();else pinWatch?.stop(true);}
     },
     onError: options.onError,
     onNotification: handleNotification,
