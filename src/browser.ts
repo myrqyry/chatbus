@@ -75,3 +75,4 @@ export type {ChatEvent,ChatConnectionState} from './types/chat';
 export type {EmoteSet} from './types/emotes';
 
 export {connectBrowserTwitchBroadcaster,type BrowserTwitchBroadcasterOptions,type BrowserTwitchAuthorizationLoss} from './platforms/twitch/browser-auth';
+export {fetchTwitchSharedChatState,fetchTwitchPinnedMessage,type TwitchCurrentChatStateOptions} from './platforms/twitch/current-chat-state';

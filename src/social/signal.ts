@@ -237,7 +237,7 @@ export function toSocialSignal(
     ...(dateMs(data.endedAt)!==undefined?{endedAtMs:dateMs(data.endedAt)}:{})
   }:undefined;
   const pinId=boundedText(data.messageId,128),pinText=boundedText(data.text,500),pinUser=boundedText(data.username,64);
-  const pin:SocialSignalV1['pin']=event.platform==='kick'?
+  const pin:SocialSignalV1['pin']=event.platform==='kick'||event.platform==='twitch'?
     event.type==='message-pin'&&pinId&&pinText&&pinUser?{phase:'set',messageId:pinId,text:pinText,username:pinUser,...(boundedText(data.pinnedBy,64)?{pinnedBy:boundedText(data.pinnedBy,64)}:{}),...(nonnegativeCount(data.expiresAtMs)!==undefined?{expiresAtMs:nonnegativeCount(data.expiresAtMs)}:{})}:
     event.type==='message-unpin'||event.type==='message-delete'&&pinId?{phase:'remove',...(pinId?{messageId:pinId}:{})}:undefined:undefined;
   const cheer:SocialSignalV1['cheer']=event.type==='cheer'&&(typeof data.anonymous==='boolean'||quote)?{...(typeof data.anonymous==='boolean'?{anonymous:data.anonymous}:{}),...(quote?{quote}:{})}:undefined;

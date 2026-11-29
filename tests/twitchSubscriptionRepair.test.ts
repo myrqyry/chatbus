@@ -45,11 +45,15 @@ describe('Twitch EventSub subscription reconciliation', () => {
   let onPost: (type: string) => Response | Promise<Response>;
   let authenticatedId:string;
   let grantedScopes:string[];
+  let sharedReads:number;
+  let sharedResponse:()=>Response|Promise<Response>;
+  let events:import('../src/index').ChatEvent[];
 
   beforeEach(() => {
     vi.useFakeTimers();
     TestSocket.instances = [];
     authenticatedId='user-1';grantedScopes=['user:read:chat'];
+    sharedReads=0;events=[];sharedResponse=()=>Response.json({data:[{session_id:'shared-old',host_broadcaster_id:'10',participants:[{broadcaster_id:'10'}]}]});
     stored = selected.map((s) => record(s));
     posts = [];
     gets = [];
@@ -63,6 +67,7 @@ describe('Twitch EventSub subscription reconciliation', () => {
       if (url.hostname === 'id.twitch.tv') return new Response(JSON.stringify({
         client_id: 'client-1', user_id: authenticatedId, login: 'bot', scopes: grantedScopes,
       }), { status: 200 });
+      if(url.pathname==='/helix/shared_chat/session'){sharedReads++;return sharedResponse();}
       if (url.pathname === '/helix/users') return new Response(JSON.stringify({
         data: [{ id: '10', login: 'host', display_name: 'Host' }],
       }), { status: 200 });
@@ -87,11 +92,11 @@ describe('Twitch EventSub subscription reconciliation', () => {
     vi.unstubAllGlobals();
   });
 
-  const start = async (broadcasterEvents=false) => {
+  const start = async (broadcasterEvents=false,hydrateBroadcasterState=false) => {
     const connection = await connectTwitchChat({
       channel: 'host', accessToken: 'token', loadCheermotes: false,
-      subscriptions: [...selected], broadcasterEvents, subscriptionReconcileIntervalMs: 10_000,
-      onEvent: () => {},
+      subscriptions: [...selected], broadcasterEvents, hydrateBroadcasterState, subscriptionReconcileIntervalMs: 10_000,
+      onEvent: event => events.push(event),
       onError: (error) => errors.push(error),
       onSubscriptionStateChange: (change) => changes.push(change),
     });
@@ -114,10 +119,31 @@ describe('Twitch EventSub subscription reconciliation', () => {
     expect(changes.at(-1)?.reason).toBe('degraded');
     expect(TestSocket.instances[0]?.closeCount).toBe(0);
   });
+  it('hydrates Shared Chat only for the opted-in broadcaster and never overrides newer live state',async()=>{
+    authenticatedId='10';
+    let finish!:(r:Response)=>void;
+    sharedResponse=()=>new Promise(resolve=>{finish=resolve;});
+    await start(true,true);
+    expect(sharedReads).toBe(1);
+    TestSocket.instances[0]!.emit({
+      metadata:{message_id:'shared-live',message_type:'notification',message_timestamp:'2026-11-29T12:00:00Z',subscription_type:'channel.shared_chat.end',subscription_version:'1'},
+      payload:{subscription:record('channel.shared_chat.end'),event:{broadcaster_user_id:'10',broadcaster_user_login:'host',session_id:'shared-old',host_broadcaster_user_id:'10'}},
+    });
+    finish(Response.json({data:[{session_id:'shared-old',host_broadcaster_id:'10',participants:[{broadcaster_id:'10'}]}]}));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(events.filter(e=>e.type==='room-state')).toMatchObject([{origin:'live',data:{phase:'end'}}]);
+  });
+  it('emits an authoritative Shared Chat startup snapshot as replay',async()=>{
+    authenticatedId='10';
+    await start(true,true);
+    expect(sharedReads).toBe(1);
+    expect(events.filter(e=>e.type==='room-state')).toMatchObject([{origin:'replay',data:{phase:'update',sessionId:'shared-old'}}]);
+  });
   it('never broadens the default chat connection or requests broadcaster-owned events for other channels',async()=>{
     grantedScopes.push('channel:read:redemptions','moderator:read:followers','channel:read:hype_train');
     await start(true);
     expect(posts).toEqual([...selected]);
+    expect(sharedReads).toBe(0);
   });
 
   it('checks the authoritative active session and recreates a silently missing type while the socket stays healthy', async () => {

@@ -386,3 +386,5 @@ export {createKickTransportArbiter} from './platforms/kick/arbitration';
 export type {KickTransportBinding,KickTransportArbiter} from './platforms/kick/arbitration';
 
 export {createKickPollTracker} from './platforms/kick/polls';
+
+export {fetchTwitchSharedChatState,fetchTwitchPinnedMessage,type TwitchCurrentChatStateOptions} from './platforms/twitch/current-chat-state';
