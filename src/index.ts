@@ -89,6 +89,7 @@ export {
   resolveBadgeRefs,
 } from './identity/badges';
 export type { TwitchBadgeApiOptions } from './identity/badges';
+export {createChatterinoBadgeLoader,fetchChatterinoBadgesForUserDetailed} from './identity/chatterino';
 export {
   clearSevenTvUserCosmeticsCache,
   fetchSevenTvUserCosmetics,

@@ -1,4 +1,4 @@
-export type BadgeProvider = 'twitch' | 'kick' | 'youtube' | '7tv' | 'bttv' | 'ffz' | 'custom';
+export type BadgeProvider = 'twitch' | 'kick' | 'youtube' | '7tv' | 'bttv' | 'ffz' | 'chatterino' | 'custom';
 export type BadgeScope = 'native' | 'channel' | 'global' | 'user' | 'custom';
 
 export interface IdentityFetchOptions {
