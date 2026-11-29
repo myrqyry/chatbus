@@ -2,7 +2,7 @@ import type {ChatEvent} from '../../types/chat';
 import {fetchJson} from '../../network/fetch';
 import type {TwitchAuth,TwitchResolvedChannel} from './types';
 
-type StateKind='poll'|'prediction'|'goal'|'charity'|'hype-train'|'reward-catalog';
+type StateKind='poll'|'prediction'|'goal'|'charity'|'hype-train'|'reward-catalog'|'custom-power-up-catalog';
 type Row=Record<string,unknown>;
 const record=(v:unknown):Row|null=>v&&typeof v==='object'&&!Array.isArray(v)?v as Row:null;
 const string=(v:unknown)=>typeof v==='string'&&v.trim()?v:undefined;
@@ -14,6 +14,7 @@ const endpoints:readonly {kind:StateKind;path:string;scopes:readonly string[];la
  {kind:'charity',path:'charity/campaigns',scopes:['channel:read:charity']},
  {kind:'hype-train',path:'hypetrain/status',scopes:['channel:read:hype_train']},
  {kind:'reward-catalog',path:'channel_points/custom_rewards',scopes:['channel:read:redemptions','channel:manage:redemptions']},
+ {kind:'custom-power-up-catalog',path:'bits/custom_power_ups',scopes:['bits:read']},
 ];
 function expiry(start:unknown,seconds:unknown){
  const ms=typeof start==='string'?Date.parse(start):NaN;
@@ -32,13 +33,13 @@ export async function fetchTwitchBroadcasterState(auth:TwitchAuth,channel:Twitch
   const url=new URL('https://api.twitch.tv/helix/'+endpoint.path);
   url.searchParams.set('broadcaster_id',channel.id);
   if(endpoint.latest)url.searchParams.set('first','1');
-  const init={headers:{'Client-Id':auth.clientId,Authorization:'Bearer '+auth.accessToken},signal:options.signal};
+  const init={headers:{'Client-Id':auth.clientId,Authorization:'Bearer '+auth.accessToken},signal:options.signal,credentials:'omit' as const,redirect:'error' as const};
   try{
    const body=options.fetcher?await (async()=>{const res=await options.fetcher!(url.toString(),init);if(!res.ok)throw Error('Unavailable');return res.json();})():await fetchJson<{data?:unknown}>(url.toString(),init,5000,0);
    if(options.signal?.aborted)return [];
    if(!Array.isArray(body?.data))throw Error('Malformed state response');
    const result:ChatEvent[]=[];
-   for(const value of body.data.slice(0,endpoint.kind==='reward-catalog'?100:20)){
+   for(const value of body.data.slice(0,endpoint.kind==='reward-catalog'?100:endpoint.kind==='custom-power-up-catalog'?50:20)){
     let row=record(value);if(!row)continue;
     const kind=endpoint.kind;
     if(kind==='hype-train'){row=record(row.current);if(!row)continue;}
@@ -61,10 +62,13 @@ export async function fetchTwitchBroadcasterState(auth:TwitchAuth,channel:Twitch
      if(!count(row.level)||row.level<1||!count(row.total))continue;
      if(typeof row.expires_at==='string'&&Date.parse(row.expires_at)<=requestedAt)continue;
      data={id,phase:'progress',level:row.level,total:row.total,progress:row.progress,goal:row.goal,expiresAt:row.expires_at};
+    }else if(kind==='custom-power-up-catalog'){
+     if(row.broadcaster_id!==channel.id||!string(row.title)||!count(row.bits)||typeof row.is_enabled!=='boolean')continue;
+     data={reward:{id,title:row.title,kind:'custom-power-up',bitsCost:row.bits,is_enabled:row.is_enabled,...(row.is_paused===true?{paused:true}:{}),...(row.is_in_stock===false?{outOfStock:true}:{})},status:'snapshot'};
     }else{
      data={reward:{id,title:row.title,cost:row.cost,is_enabled:row.is_enabled},status:'snapshot'};
     }
-    result.push({type:kind,platform:'twitch',channelId:channel.id,channelName:channel.login,timestamp:requestedAt,origin:'replay',data});
+    result.push({type:kind==='custom-power-up-catalog'?'reward-catalog':kind,platform:'twitch',channelId:channel.id,channelName:channel.login,timestamp:requestedAt,origin:'replay',data});
    }
    return result;
   }catch{if(!options.signal?.aborted)options.onUnavailable?.(endpoint.kind);return [];}

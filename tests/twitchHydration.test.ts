@@ -33,3 +33,21 @@ describe('read-only broadcaster hydration',()=>{
   expect(fetcher).toHaveBeenCalledTimes(1);
  });
 });
+
+it('hydrates only owned custom Power-up definitions using bits:read, never redemption measurements',async()=>{
+ const fetcher=vi.fn(async(_url:string)=>Response.json({data:[
+  {broadcaster_id:'1',id:'power',title:'Spark',bits:250,is_enabled:true,is_paused:false,is_in_stock:true},
+  {broadcaster_id:'1',id:'paused',title:'Paused',bits:50,is_enabled:true,is_paused:true,is_in_stock:true},
+  {broadcaster_id:'2',id:'foreign',title:'Foreign',bits:20,is_enabled:true},
+  {broadcaster_id:'1',id:'bad',title:'Bad',bits:-1,is_enabled:true},
+ ]}));
+ const events=await fetchTwitchBroadcasterState({...auth,scopes:['bits:read']},{id:'1',login:'garden'},{fetcher:fetcher as typeof fetch});
+ expect(fetcher).toHaveBeenCalledTimes(1);
+ expect(fetcher.mock.calls[0]?.[0]).toBe('https://api.twitch.tv/helix/bits/custom_power_ups?broadcaster_id=1');
+ const signals=events.map(e=>toSocialSignal(e));
+ expect(signals.map(s=>s.reward)).toEqual([
+  {id:'power',title:'Spark',kind:'custom-power-up',bitsCost:250,status:'snapshot',enabled:true},
+  {id:'paused',title:'Paused',kind:'custom-power-up',bitsCost:50,status:'snapshot',enabled:true,paused:true},
+ ]);
+ expect(signals.every(s=>s.event.type==='reward-catalog'&&s.source.origin==='replay'&&!s.measurements)).toBe(true);
+});
