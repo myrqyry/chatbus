@@ -600,7 +600,7 @@ Use `toSocialSignal(event)` for an optional versioned, JSON-only projection of
 normalized chat events into social-sense consumers such as Veyax's Senax.
 Chatbus never infers meaning or triggers application behavior. The original
 `ChatEvent` API for Sketchy Chat and Noita Chat is unchanged.
-See [Social signal contract](docs/social-signals.md).
+See [Social signal contract](docs/social-signals.md). Authorized Twitch broadcasters can also obtain bounded cumulative Bits leaderboard snapshots; see [Twitch capabilities and replay](docs/twitch-capabilities-and-replay.md#authorized-bits-leaderboard-snapshots).
 
 ## Optional Streamlabs socket feed
 

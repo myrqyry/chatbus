@@ -1,6 +1,7 @@
 import type { ChatEvent } from '../../types/chat';
 import { resolveTwitchChannel, resolveTwitchEventSubAuth } from './auth';
 import { fetchTwitchBroadcasterState } from './broadcaster-state';
+import {createTwitchBitsWatch,fetchTwitchBitsLeaderboard} from './bits-leaderboard';
 import { createTwitchPinWatch } from './pin-watch';
 import { fetchTwitchPinnedMessage, fetchTwitchSharedChatState } from './current-chat-state';
 import { fetchTwitchCheermotes } from './cheermotes';
@@ -119,6 +120,8 @@ export async function connectTwitchChat(options: TwitchConnectOptions): Promise<
   options.signal?.addEventListener('abort', onAbortRequest, { once: true });
   const pinWatch=options.broadcasterEvents&&options.hydrateBroadcasterState&&auth.userId===channel.id&&auth.scopes?.some(s=>s==='moderator:read:chat_messages'||s==='moderator:manage:chat_messages')
     ?createTwitchPinWatch(channel,signal=>fetchTwitchPinnedMessage(auth,channel,{signal}),options.onEvent):undefined;
+  const bitsWatch=options.broadcasterEvents&&options.hydrateBroadcasterState&&auth.userId===channel.id&&auth.scopes?.includes('bits:read')
+    ?createTwitchBitsWatch(signal=>fetchTwitchBitsLeaderboard(auth,channel,{signal}),options.onEvent):undefined;
   let stopped = false;
   let sessionId: string | undefined;
   let socketConnected = false;
@@ -201,7 +204,7 @@ export async function connectTwitchChat(options: TwitchConnectOptions): Promise<
   };
 
   const stopAudit = () => {
-    pinWatch?.stop();
+    pinWatch?.stop();bitsWatch?.stop();
     stopped = true;
     socketConnected = false;
     requestController.abort();
@@ -286,7 +289,7 @@ export async function connectTwitchChat(options: TwitchConnectOptions): Promise<
     onStateChange: (state) => {
       socketConnected = state === 'connected';
       options.onStateChange?.(state);
-      if(!stopped){if(socketConnected)pinWatch?.start();else pinWatch?.stop(true);}
+      if(!stopped){if(socketConnected){pinWatch?.start();bitsWatch?.start();}else{pinWatch?.stop(true);bitsWatch?.stop();}}
     },
     onError: options.onError,
     onNotification: handleNotification,

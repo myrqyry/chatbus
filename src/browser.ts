@@ -76,3 +76,5 @@ export type {EmoteSet} from './types/emotes';
 
 export {connectBrowserTwitchBroadcaster,type BrowserTwitchBroadcasterOptions,type BrowserTwitchAuthorizationLoss} from './platforms/twitch/browser-auth';
 export {fetchTwitchSharedChatState,fetchTwitchPinnedMessage,type TwitchCurrentChatStateOptions} from './platforms/twitch/current-chat-state';
+
+export {fetchTwitchBitsLeaderboard,validateBitsLeaderboard,type BitsLeaderboardOptions,type BitsLeaderboardEvidence,type BitsLeaderboardPeriod} from './platforms/twitch/bits-leaderboard';

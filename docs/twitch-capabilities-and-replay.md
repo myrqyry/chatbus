@@ -106,3 +106,25 @@ Twitch chat notifications now project nested raid viewer counts, community
 gift batch counts and source-supplied subscription tier/Prime evidence into
 the existing social signal fields; anonymous IRC tags provide the same
 fields when available. Lifetime gift totals are not event counts.
+
+
+## Authorized Bits leaderboard snapshots
+
+`fetchTwitchBitsLeaderboard(auth, channel, options)` is exported from the
+main and browser entry points. It requires the broadcaster's own token,
+`bits:read` scope, and matching resolved channel identity. The default is the
+all-time top 10; other reporting periods require an explicit RFC3339 start
+date. Requests are bounded to 100 entries, 128 KiB and a five-second timeout.
+Permission errors, malformed replies and cancellation return no snapshot.
+
+When broadcaster events and broadcaster-state hydration are both enabled,
+the authorized connection starts one sequential watcher on connect. It polls
+every two minutes on success, backs off on failures, and cancels on disconnect.
+Snapshots use `origin: replay` because cumulative totals are not live cheer
+events. Consumers must not add these totals to live Bits measurements. No
+cross-channel query is issued.
+
+Local verification: TypeScript and all 404 Chatbus tests passed, including
+the four leaderboard contract cases. Veyax's 14 existing social and WebSocket
+contract tests also passed. Live authenticated Twitch verification and
+consumer-specific leaderboard rendering have not been performed.

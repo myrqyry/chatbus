@@ -388,3 +388,5 @@ export type {KickTransportBinding,KickTransportArbiter} from './platforms/kick/a
 export {createKickPollTracker} from './platforms/kick/polls';
 
 export {fetchTwitchSharedChatState,fetchTwitchPinnedMessage,type TwitchCurrentChatStateOptions} from './platforms/twitch/current-chat-state';
+
+export {fetchTwitchBitsLeaderboard,validateBitsLeaderboard,type BitsLeaderboardOptions,type BitsLeaderboardEvidence,type BitsLeaderboardPeriod} from './platforms/twitch/bits-leaderboard';

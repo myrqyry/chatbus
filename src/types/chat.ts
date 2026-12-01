@@ -178,6 +178,7 @@ export type ChatEventType =
   | 'subscription-received'
   | 'subscription-end'
   | 'reward-update'
+  | 'bits-leaderboard'
   | 'reward-catalog'
   | 'broadcast-state-reset'
   | 'gift-subscription'

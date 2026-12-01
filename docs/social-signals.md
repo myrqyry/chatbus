@@ -38,6 +38,11 @@ replay, and destination routing.
 - `upstreamBatchId`: upstream correlation only, not proof of duplicate content.
 - `measurements`: allowlisted amount/currency (unaltered strings), bits/count
   (finite nonnegative numbers). No inferred money units or sentiment.
+- `leaderboard`: optional Twitch Bits ranking snapshot, only for a Twitch
+  `bits-leaderboard` event marked `replay`. Contains reporting period, ordered
+  rank/display-name/bit-total entries (at most 100) and optional provider dates.
+  It is cumulative presentation evidence, not a new cheer or transaction;
+  no per-viewer account IDs, authentication tokens or raw payload are forwarded.
 - `raw` is **never forwarded**; it remains on the original `ChatEvent`.
 
 Social consumers must not infer identity equality, urgency, threats, intimacy,

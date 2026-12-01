@@ -1,3 +1,4 @@
+import {validateBitsLeaderboard,type BitsLeaderboardEvidence} from '../platforms/twitch/bits-leaderboard';
 import type { ChatEvent, ChatEventType, ChatPlatform, ChatUser, HypeTrainPhase } from '../types/chat';
 
 /** JSON-only evidence handoff to social consumers. Stable on the wire as v1. */
@@ -37,6 +38,7 @@ export interface SocialSignalV1 {
   /** Optional typed, bounded provider evidence; not raw event payloads. */
   hypeTrain?: {id:string;phase:HypeTrainPhase;level:number;total:number;progress?:number;goal?:number;expiresAtMs?:number};
   engagement?: EngagementEvidence;
+  leaderboard?:BitsLeaderboardEvidence;
   stream?:{live:boolean;id?:string;title?:string;startedAtMs?:number;endedAtMs?:number};
   pin?: {phase:'set'|'remove';messageId?:string;text?:string;username?:string;pinnedBy?:string;expiresAtMs?:number};
   subscription?:{phase:'start'|'resub'|'gift'|'end';gift?:boolean;anonymous?:boolean;months?:number;streakMonths?:number;durationMonths?:number;expiresAtMs?:number;quote?:string};
@@ -281,6 +283,7 @@ export function toSocialSignal(
     ...(shoutout?{shoutout}:{}),
     ...(adBreak?{adBreak}:{}),
     ...(engagement?{engagement}:{}),
+    ...(event.type==='bits-leaderboard'&&event.platform==='twitch'&&event.origin==='replay'?{leaderboard:validateBitsLeaderboard(event.data)??undefined}:{}),
     ...(pin?{pin}:{}),
     ...(stream?{stream}:{}),
     ...(hypeTrain?{hypeTrain}:{}),
