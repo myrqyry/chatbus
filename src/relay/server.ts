@@ -21,6 +21,8 @@ type RelayConnector = (spec: ChatBusConnectionSpec, callbacks: RelayCallbacks) =
 export interface ChatbusRelayServerOptions {
   server: HttpServer;
   path?: string;
+  /** Per-client outbound backlog plus next UTF-8 packet, in bytes (default 1 MiB). */
+  maxBufferedBytes?: number;
   authorizeUpgrade?: (request: IncomingMessage) => boolean;
   resolveConnection(request: RelayConnectRequest): ChatBusConnectionSpec | Promise<ChatBusConnectionSpec>;
   /** Test/host seam. Normal callers should let the relay use createChatBus(). */
@@ -29,9 +31,6 @@ export interface ChatbusRelayServerOptions {
 
 export interface ChatbusRelayServer { close(): void; }
 
-const send = (ws: WebSocket, packet: RelayServerPacket) => {
-  if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(packet));
-};
 const sameOrigin = (req: IncomingMessage): boolean => {
   const origin = req.headers.origin;
   const host = req.headers.host;
@@ -63,12 +62,15 @@ const defaultConnect: RelayConnector = async (spec, callbacks) => {
 export function attachChatbusRelayServer(options: ChatbusRelayServerOptions): ChatbusRelayServer {
   const relayPath = options.path ?? '/api/chatbus/live';
   const connector = options.connect ?? defaultConnect;
+  const maxBufferedBytes = options.maxBufferedBytes ?? 1024 * 1024;
+  if (!Number.isSafeInteger(maxBufferedBytes) || maxBufferedBytes <= 0) {
+    throw new RangeError('maxBufferedBytes must be a positive safe integer');
+  }
   const wss = new WebSocketServer({ noServer: true, clientTracking: false, maxPayload: 16 * 1024 });
   const sessions = new Map<WebSocket, () => void>();
   let stopped = false;
 
   wss.on('connection', ws => {
-    send(ws, { type: 'ready', protocol: RELAY_PROTOCOL_VERSION });
     let connection: RelayConnection | undefined;
     let connecting = false;
     let closed = false;
@@ -82,10 +84,20 @@ export function attachChatbusRelayServer(options: ChatbusRelayServerOptions): Ch
     };
     sessions.set(ws, dispose);
     const isCurrent = () => !closed && !stopped && ws.readyState === WebSocket.OPEN;
-    const emit = (packet: RelayServerPacket) => { if (isCurrent()) send(ws, packet); };
+    const emit = (packet: RelayServerPacket) => {
+      if (!isCurrent()) return;
+      const payload = JSON.stringify(packet);
+      if (ws.bufferedAmount + Buffer.byteLength(payload) > maxBufferedBytes) {
+        // Ordered chat cannot be silently coalesced or dropped. Disconnect
+        // only this client and release its provider, even during connection.
+        try { dispose(); } finally { ws.terminate(); }
+        return;
+      }
+      ws.send(payload);
+    };
     ws.on('message', async raw => {
       if (!isCurrent()) return;
-      if (connection || connecting) { send(ws, { type: 'error', message: 'Relay socket already has a connection' }); return; }
+      if (connection || connecting) { emit({ type: 'error', message: 'Relay socket already has a connection' }); return; }
       connecting = true;
       try {
         const command = parseRelayCommand(String(raw));
@@ -104,6 +116,7 @@ export function attachChatbusRelayServer(options: ChatbusRelayServerOptions): Ch
     });
     ws.on('close', dispose);
     ws.on('error', () => { dispose(); ws.terminate(); });
+    emit({ type: 'ready', protocol: RELAY_PROTOCOL_VERSION });
   });
 
   const onUpgrade = (req: IncomingMessage, socket: Duplex, head: Buffer) => {

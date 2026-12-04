@@ -47,6 +47,96 @@ describe('Chatbus relay server',()=>{
     ws.close();relay.close();
   });
 
+  it('isolates a backlogged socket without dropping ordered events on a healthy socket',async()=>{
+    const sinks=new Map<string,(state:any)=>void>();
+    const closes=new Map<string,ReturnType<typeof vi.fn>>();
+    const connect=vi.fn(async(spec:ChatBusConnectionSpec,callbacks:{onStateChange:(state:any)=>void})=>{
+      if(spec.platform!=='kick')throw new Error('unexpected platform');
+      const channel=spec.options.channel;
+      const close=vi.fn();closes.set(channel,close);sinks.set(channel,callbacks.onStateChange);
+      return {close};
+    });
+    const server=createServer();servers.push(server);const port=await listen(server);
+    const relay=attachChatbusRelayServer({server,maxBufferedBytes:1024,
+      resolveConnection:request=>({platform:'kick',options:{channel:request.target}}),connect});
+    const open=async(target:string)=>{
+      const ws=new WebSocket(`ws://127.0.0.1:${port}/api/chatbus/live`,{headers:{Origin:`http://127.0.0.1:${port}`}});
+      await new Promise<void>((resolve,reject)=>{ws.once('open',()=>resolve());ws.once('error',reject);});
+      ws.send(JSON.stringify({type:'connect',platform:'kick',target}));
+      await vi.waitFor(()=>expect(sinks.has(target)).toBe(true));
+      return ws;
+    };
+    const slow=await open('slow');const healthy=await open('healthy');
+    try{
+      const slowClosed=new Promise<number>(resolve=>slow.once('close',resolve));
+      const packets=nextPackets(healthy,2);
+      // Simulate ws's measured backlog at the transport boundary, while using real sockets.
+      const backlog=vi.spyOn(WebSocket.prototype,'bufferedAmount','get').mockReturnValueOnce(1024);
+      try{sinks.get('slow')!('connected');}finally{backlog.mockRestore();}
+      sinks.get('healthy')!('connecting');
+      sinks.get('healthy')!('connected');
+      expect(await packets).toEqual([{type:'state',state:'connecting'},{type:'state',state:'connected'}]);
+      await vi.waitFor(()=>expect(closes.get('slow')).toHaveBeenCalledTimes(1),{timeout:500});
+      expect(await slowClosed).toBe(1006);
+      expect(closes.get('healthy')).not.toHaveBeenCalled();
+      expect(healthy.readyState).toBe(WebSocket.OPEN);
+    }finally{slow.terminate();healthy.terminate();relay.close();}
+  });
+
+  it('rejects a single outbound packet exceeding the UTF-8 byte budget',async()=>{
+    let errorSink!:(error:Error)=>void;
+    const close=vi.fn();
+    const connect=vi.fn(async(_spec:ChatBusConnectionSpec,callbacks:{onError:(error:Error)=>void})=>{
+      errorSink=callbacks.onError;return {close};
+    });
+    const server=createServer();servers.push(server);const port=await listen(server);
+    const relay=attachChatbusRelayServer({server,maxBufferedBytes:128,
+      resolveConnection:()=>({platform:'kick',options:{channel:'x'}}),connect});
+    const ws=new WebSocket(`ws://127.0.0.1:${port}/api/chatbus/live`,{headers:{Origin:`http://127.0.0.1:${port}`}});
+    try{
+      await new Promise<void>((resolve,reject)=>{ws.once('open',()=>resolve());ws.once('error',reject);});
+      ws.send(JSON.stringify({type:'connect',platform:'kick',target:'x'}));
+      await vi.waitFor(()=>expect(connect).toHaveBeenCalledTimes(1));
+      const closed=new Promise<number>(resolve=>ws.once('close',resolve));
+      const messages:string[]=[];ws.on('message',raw=>messages.push(String(raw)));
+      errorSink(new Error('é'.repeat(80)));
+      await vi.waitFor(()=>expect(close).toHaveBeenCalledTimes(1),{timeout:500});
+      expect(await closed).toBe(1006);
+      expect(messages).toEqual([]);
+    }finally{ws.terminate();relay.close();}
+  });
+
+  it('releases a late provider handle when outbound overflow happens during connect',async()=>{
+    let finish!:(handle:{close:()=>void})=>void;
+    const close=vi.fn();
+    const connect=vi.fn((_spec:ChatBusConnectionSpec,callbacks:{onError:(error:Error)=>void})=>{
+      callbacks.onError(new Error('x'.repeat(256)));
+      return new Promise<{close:()=>void}>(resolve=>{finish=resolve;});
+    });
+    const server=createServer();servers.push(server);const port=await listen(server);
+    const relay=attachChatbusRelayServer({server,maxBufferedBytes:128,
+      resolveConnection:()=>({platform:'kick',options:{channel:'x'}}),connect});
+    const ws=new WebSocket(`ws://127.0.0.1:${port}/api/chatbus/live`,{headers:{Origin:`http://127.0.0.1:${port}`}});
+    try{
+      await new Promise<void>((resolve,reject)=>{ws.once('open',()=>resolve());ws.once('error',reject);});
+      const closed=new Promise<number>(resolve=>ws.once('close',resolve));
+      ws.send(JSON.stringify({type:'connect',platform:'kick',target:'x'}));
+      expect(await closed).toBe(1006);
+      expect(connect).toHaveBeenCalledTimes(1);
+      finish({close});
+      await vi.waitFor(()=>expect(close).toHaveBeenCalledTimes(1),{timeout:500});
+    }finally{ws.terminate();relay.close();}
+  });
+
+  it('rejects invalid outbound byte budgets before mounting the relay',()=>{
+    const server=createServer();
+    for(const maxBufferedBytes of [0,-1,NaN,Infinity,1.5]){
+      expect(()=>attachChatbusRelayServer({server,maxBufferedBytes,
+        resolveConnection:()=>({platform:'kick',options:{channel:'x'}})})).toThrow(RangeError);
+    }
+    expect(server.listenerCount('upgrade')).toBe(0);
+  });
+
   it('rejects cross-origin browser upgrades before a provider connection exists',async()=>{
     const connect=vi.fn();const server=createServer();servers.push(server);const port=await listen(server);
     const relay=attachChatbusRelayServer({server,path:'/api/chatbus/live',resolveConnection:async()=>({platform:'kick',options:{channel:'x'}}),connect});

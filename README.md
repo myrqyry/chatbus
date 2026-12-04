@@ -571,6 +571,16 @@ provider connection receipt. Local host/peer and same-origin upgrade
 checks are required; do not publicly proxy local control routes.
 See [consumer unification](docs/local-kick-relay.md).
 
+The Node relay bounds each client's outbound backlog (default 1 MiB,
+configurable with `attachChatbusRelayServer({ ...options, maxBufferedBytes })`).
+Before sending any packet, it checks the WebSocket's buffered byte count plus
+the next serialized packet's UTF-8 byte length. Exceeding the budget terminates
+only that socket and releases its provider connection, including late-resolving
+handles. Ordered chat packets are never selectively discarded or coalesced.
+An overloaded consumer observes a disconnect; any replay or reconnect policy
+remains the host application's responsibility. This is an outbound admission
+budget, not a total process-memory or network-delivery guarantee.
+
 
 
 ## Precedence
