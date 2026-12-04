@@ -83,6 +83,55 @@ describe('Chatbus relay server',()=>{
     }finally{slow.terminate();healthy.terminate();relay.close();}
   });
 
+  it('bounds real TCP backpressure while an independent client keeps receiving in order',async()=>{
+    const sinks=new Map<string,(event:any)=>void>();
+    const closes=new Map<string,ReturnType<typeof vi.fn>>();
+    const server=createServer();servers.push(server);const port=await listen(server);
+    const relay=attachChatbusRelayServer({server,maxBufferedBytes:128*1024,
+      resolveConnection:request=>({platform:'kick',options:{channel:request.target}}),
+      connect:async(spec,callbacks)=>{
+        if(spec.platform!=='kick')throw Error('unexpected platform');
+        const channel=spec.options.channel;
+        const close=vi.fn();closes.set(channel,close);sinks.set(channel,callbacks.onEvent);
+        return {close};
+      }});
+    const clients:WebSocket[]=[];
+    const open=async(target:string)=>{
+      const ws=new WebSocket(`ws://127.0.0.1:${port}/api/chatbus/live`,{origin:`http://127.0.0.1:${port}`});
+      clients.push(ws);
+      await new Promise<void>((resolve,reject)=>{ws.once('open',resolve);ws.once('error',reject);});
+      ws.send(JSON.stringify({type:'connect',platform:'kick',target}));
+      await vi.waitFor(()=>expect(sinks.has(target)).toBe(true));
+      return ws;
+    };
+    try{
+      const slow=await open('slow'),healthy=await open('healthy');
+      const received:number[]=[];
+      healthy.on('message',raw=>{
+        const p=JSON.parse(String(raw));
+        if(p.type==='event')received.push(Number(p.event.message.id));
+      });
+      slow.pause(); // actual TCP receive stall, not a bufferedAmount mock
+      const text='x'.repeat(16*1024);
+      let sent=0;
+      for(;sent<1024&&!closes.get('slow')!.mock.calls.length;){
+        const end=sent+2;
+        for(;sent<end;sent++){
+          const event={type:'message',platform:'kick',timestamp:sent,message:{
+            id:String(sent),platform:'kick',user:{platform:'kick',username:'u'},text,
+            fragments:[{type:'text',text}],timestamp:sent}};
+          sinks.get('slow')!(event);sinks.get('healthy')!(event);
+        }
+        await vi.waitFor(()=>expect(received).toHaveLength(sent),{interval:1,timeout:1000});
+      }
+      expect(closes.get('slow')).toHaveBeenCalledOnce();
+      expect(closes.get('healthy')).not.toHaveBeenCalled();
+      expect(received).toEqual(Array.from({length:sent},(_,i)=>i));
+      expect(healthy.readyState).toBe(WebSocket.OPEN);
+      console.log('Actual slow TCP consumer isolated after',sent,'events');
+    }finally{for(const ws of clients){ws.resume();ws.terminate();}relay.close();}
+  },15000);
+
   it('rejects a single outbound packet exceeding the UTF-8 byte budget',async()=>{
     let errorSink!:(error:Error)=>void;
     const close=vi.fn();
