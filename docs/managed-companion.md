@@ -113,3 +113,23 @@ A controlled driver test verifies the packet projection and ownership;
 the full 413-test suite, typecheck and companion build passed. Actual
 native dock testing uses a controlled private-pipe fixture. Live TikTok
 network/signing availability is not established by those tests.
+
+## Native YouTube public live channel pipe — 2026-12-07
+
+The companion build emits dist/youtube-pipe.mjs alongside the TikTok
+entry. The native owner passes an explicit public YouTube handle,
+channel ID, video ID, or accepted HTTPS YouTube URL; case-sensitive
+IDs are retained. This uses the existing optional Node InnerTube
+reader (youtube-chat-next 3.1.0), not an implicit fallback from the
+official credentialed transport. Live chat mode and provider poll
+cadence remain owned by the reader. Events use the selected room
+identity even when a handle resolves to another video; SDK raw
+metadata is stripped. The same bounded private stdio protocol and
+EOF shutdown rules apply. No listening port or credentials required.
+
+Tests: 415 passed, typecheck and companion build. An actual public
+@lofigirl connection from the built private pipe delivered a live
+message and exited cleanly. The native Chatterino12 linked dock
+also received a real public chat row. The public reader is unofficial;
+sending, account management and full moderation parity are not
+provided. No new official API path or provider dependency.
