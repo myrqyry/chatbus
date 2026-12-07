@@ -95,3 +95,21 @@ journey before claiming invisible lifecycle management.
   Both received common real message IDs; the surviving client continued
   receiving after the first release, and the final release stopped the
   process. No actual OBS plugin, live YouTube or live TikTok test yet.
+
+## Native TikTok channel pipe — 2026-12-07
+
+The companion build also emits dist/tiktok-pipe.mjs for a read-only
+native Chatterino12 channel. This entry reuses connectTikTokChat without
+binding a port. The owner launches Node 24 with the absolute entry path
+and normalized public room as arguments, keeps stdin open, and reads
+newline-delimited relay v1 state/event/error packets on stdout. Raw SDK
+payloads are removed. Stderr is drained without logging it, packets and
+queued output are bounded, and EOF, terminal disconnect or error closes
+the provider. No automatic signing retry. This is a separate local
+process and is not linked into the GPL native module. Local dependency
+installation and license requirements remain unchanged.
+
+A controlled driver test verifies the packet projection and ownership;
+the full 413-test suite, typecheck and companion build passed. Actual
+native dock testing uses a controlled private-pipe fixture. Live TikTok
+network/signing availability is not established by those tests.
