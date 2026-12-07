@@ -24,3 +24,11 @@
   unchanged. Veyax must explicitly accept the new platform before routing.
 - Reproduce with scripts/tiktok-live-smoke.mts against a public live room.
   Report counts and safe states, not private credentials or raw chat.
+
+- Likes, shares and confirmed member joins use typed system evidence
+  and optional tiktokAudience projection; do not flood the chat
+  timeline. Preserve the exact like total as a decimal string and
+  distinguish reported share count from a delta. Only explicit
+  JOINED action is a join. IM_DELETE carries real message/user
+  removal targets, not ban/timeout or moderator evidence. Do not
+  infer concurrent viewers from ambiguous room sequence totals.

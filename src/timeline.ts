@@ -93,6 +93,8 @@ const timelineMutation = (event: ChatEvent): ChatTimelineDeletionReason | null =
 
 const isRenderableTimelineEvent = (event: ChatEvent): boolean => {
   if (timelineMutation(event)) return false;
+  // High-frequency audience evidence is not a chat row.
+  if (event.platform==='tiktok'&&event.type==='system'&&dataString(event,'source')==='tiktok-live'&&['tiktok-like','tiktok-share','tiktok-join'].includes(systemKind(event)??'')) return false;
   switch (event.type) {
     case 'message':
     case 'subscription':

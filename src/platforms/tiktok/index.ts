@@ -41,7 +41,7 @@ function timestamp(value: unknown, receivedAt: number): number {
 
 /** Pinned v3 decoded webcast fields. Never invent a sender or lose precision
  * by coercing a 64-bit TikTok identifier through Number. */
-export function normalizeTikTokEvent(kind: 'chat' | 'gift' | 'follow' | 'streamEnd',
+export function normalizeTikTokEvent(kind: 'chat' | 'gift' | 'follow' | 'streamEnd' | 'like' | 'share' | 'member',
   value: unknown, context: TikTokNormalizeContext): ChatEvent | null {
   const payload = record(value), common = record(payload.common), sender = record(payload.user);
   const roomId = id(common.roomId) ?? context.roomId;
@@ -62,6 +62,22 @@ export function normalizeTikTokEvent(kind: 'chat' | 'gift' | 'follow' | 'streamE
     } };
   }
   if (kind === 'follow') return { ...base, type: 'follow', user };
+  if (kind === 'like' || kind === 'share' || kind === 'member') {
+    if (!eventId) return null;
+    if (kind === 'member') return payload.action === 1
+      ? { ...base, type: 'system', user, data: { source: 'tiktok-live', kind: 'tiktok-join' } } : null;
+    if (kind === 'share') {
+      const reportedShareCount = count(payload.shareCount);
+      return { ...base, type: 'system', user, data: { source: 'tiktok-live', kind: 'tiktok-share',
+        ...(reportedShareCount !== undefined && reportedShareCount > 0 ? { reportedShareCount } : {}) } };
+    }
+    const likes = count(payload.count);
+    if (!likes) return null;
+    const totalLikes = typeof payload.total === 'string' && /^\d{1,20}$/.test(payload.total) ? payload.total : undefined;
+    return { ...base, type: 'system', user, data: { source: 'tiktok-live', kind: 'tiktok-like', count: likes,
+      ...(totalLikes !== undefined ? { totalLikes } : {}) } };
+  }
+
   const gift = record(payload.gift), details = record(payload.giftDetails);
   const giftId = id(payload.giftId), repeats = count(payload.repeatCount);
   const giftType = count(gift.type) ?? count(details.giftType);
@@ -72,6 +88,20 @@ export function normalizeTikTokEvent(kind: 'chat' | 'gift' | 'follow' | 'streamE
     source: 'tiktok-live', giftId, giftName: string(gift.name) ?? string(details.giftName),
     count: repeats, diamondsPerGift: count(gift.diamondCount) ?? count(details.diamondCount),
   } };
+}
+
+/** Deletion batches identify targets, not bans or a moderator identity.
+ * Emit the existing message-delete/chat-clear-user contract per target. */
+export function normalizeTikTokDeletions(value:unknown,context:TikTokNormalizeContext):ChatEvent[] {
+ const payload=record(value),common=record(payload.common),roomId=id(common.roomId)??context.roomId;
+ if(context.roomId&&roomId!==context.roomId)return [];
+ const eventId=id(common.msgId);if(!eventId)return [];
+ const targets=(raw:unknown)=>Array.isArray(raw)?[...new Set(raw.slice(0,1000).map(id).filter((v):v is string=>!!v))]:[];
+ const base={platform:'tiktok' as const,channelName:context.channel,channelId:roomId,timestamp:timestamp(common.createTime,context.receivedAt)};
+ return [
+  ...targets(payload.deleteMsgIds).map(messageId=>({...base,id:eventId+':message:'+messageId,type:'message-delete' as const,data:{messageId}})),
+  ...targets(payload.deleteUserIds).map(targetUserId=>({...base,id:eventId+':user:'+targetUserId,type:'system' as const,data:{kind:'chat-clear-user',targetUserId}})),
+ ];
 }
 
 export interface TikTokDriver {
@@ -145,10 +175,8 @@ export function connectTikTokChat(options: TikTokConnectOptions): TikTokConnecti
     close('error');
     options.onError?.(new Error(message));
   };
-  const deliver = (kind: 'chat' | 'gift' | 'follow' | 'streamEnd', value: unknown) => {
-    if (!ready || closed) return;
-    const event = normalizeTikTokEvent(kind, value, { channel, roomId, receivedAt: Date.now(), emotes: options.getEmotes?.() });
-    if (!event) return;
+  const emitEvent=(event:ChatEvent)=>{
+    if(!ready||closed)return;
     if (event.id) {
       const key = event.type + ':' + event.id;
       if (seen.has(key)) return;
@@ -157,6 +185,12 @@ export function connectTikTokChat(options: TikTokConnectOptions): TikTokConnecti
     }
     options.onEvent({ ...event, origin: 'live' });
   };
+  const deliver = (kind: Parameters<typeof normalizeTikTokEvent>[0], value: unknown) => {
+    if (!ready || closed) return;
+    const event = normalizeTikTokEvent(kind,value,{channel,roomId,receivedAt:Date.now(),emotes:options.getEmotes?.()});
+    if(event)emitEvent(event);
+  };
+
   options.signal?.addEventListener('abort', abort, { once: true });
   options.onStateChange?.('connecting');
   if (closed) return { channel, close: abort };
@@ -169,7 +203,11 @@ export function connectTikTokChat(options: TikTokConnectOptions): TikTokConnecti
       const listen = (name: string, callback: (value: unknown) => void) => {
         listeners.push([name, callback]); target.on(name, callback);
       };
-      for (const kind of ['chat', 'gift', 'follow'] as const) listen(kind, value => deliver(kind, value));
+      for (const kind of ['chat', 'gift', 'follow', 'like', 'share', 'member'] as const) listen(kind, value => deliver(kind, value));
+      listen('imDelete',value=>{
+        if(!ready||closed)return;
+        for(const event of normalizeTikTokDeletions(value,{channel,roomId,receivedAt:Date.now()}))emitEvent(event);
+      });
       listen('streamEnd', value => { deliver('streamEnd', value); close(); });
       listen('disconnected', () => { if (ready) close(); });
       listen('error', () => {

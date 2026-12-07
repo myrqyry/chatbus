@@ -1,7 +1,7 @@
 import { CommonMessageData, User, WebcastChatMessage, WebcastGiftMessage, Gift } from 'tiktok-live-connector';
 import { EventEmitter } from 'node:events';
 import { describe, expect, it, vi } from 'vitest';
-import { createChatBus, deserializeChatEvent, serializeChatEvent, toSocialSignal } from '../src/index';
+import { ChatTimeline, createChatBus, deserializeChatEvent, serializeChatEvent, toSocialSignal } from '../src/index';
 import { connectTikTokChat, createTikTokLiveDriver, normalizeTikTokEvent, normalizeTikTokChannel, type TikTokDriver } from '../src/platforms/tiktok';
 const context={channel:'creator',roomId:'7260000000000000001',receivedAt:1700000001000};
 const user={id:'7260000000000000002',displayId:'viewer',nickname:'Viewer'};
@@ -106,4 +106,65 @@ describe('TikTok LIVE read-only connector',()=>{
   expect(driver.connect).toHaveBeenCalledTimes(1);
   handle.close();
  });
+});
+
+it('preserves TikTok activity evidence and exact deletion targets from the pinned decoder',async()=>{
+ const driver=new Driver(),events:import('../src/types/chat').ChatEvent[]=[];
+ const handle=connectTikTokChat({channel:'creator',createDriver:()=>driver,onEvent:e=>events.push(e)});
+ try{
+  await vi.waitFor(()=>expect(driver.connect).toHaveBeenCalledTimes(1));
+  const sdk=await import('tiktok-live-connector');
+  const c={...sdk.CommonMessageData.decode(new Uint8Array()),...common};
+  const u={...sdk.User.decode(new Uint8Array()),...user};
+  const like={...sdk.WebcastLikeMessage.decode(new Uint8Array()),common:c,user:u,count:7,total:'9007199254740993'};
+  driver.emit('like',sdk.WebcastLikeMessage.decode(sdk.WebcastLikeMessage.encode(like).finish()));
+  driver.emit('like',like);
+  driver.emit('share',{...sdk.WebcastSocialMessage.decode(new Uint8Array()),common:{...c,msgId:'23'},user:u,shareCount:12});
+  driver.emit('member',{...sdk.WebcastMemberMessage.decode(new Uint8Array()),common:{...c,msgId:'24'},user:u,action:1});
+  driver.emit('member',{common:{...c,msgId:'25'},user:u,action:3});
+  const deletion={...sdk.WebcastImDeleteMessage.decode(new Uint8Array()),common:{...c,msgId:'26'},deleteMsgIds:['7260000000000000005','7260000000000000005','7260000000000000006'],deleteUserIds:['7260000000000000007']};
+  driver.emit('imDelete',sdk.WebcastImDeleteMessage.decode(sdk.WebcastImDeleteMessage.encode(deletion).finish()));
+  driver.emit('imDelete',deletion);
+  driver.emit('imDelete',{...deletion,common:{...c,roomId:'999'}});
+  expect(events.map(e=>e.type)).toEqual(['system','system','system','message-delete','message-delete','system']);
+  expect(events[0]?.data).toMatchObject({kind:'tiktok-like',count:7,totalLikes:'9007199254740993'});
+  expect(toSocialSignal(events[0]!).tiktokAudience).toEqual({kind:'like',count:7,totalLikes:'9007199254740993'});
+  expect(toSocialSignal(events[1]!).tiktokAudience).toEqual({kind:'share',reportedShareCount:12});
+  expect(toSocialSignal(events[2]!).tiktokAudience).toEqual({kind:'join'});
+  expect(events.slice(3).map(e=>e.data)).toEqual([{messageId:'7260000000000000005'},{messageId:'7260000000000000006'},{kind:'chat-clear-user',targetUserId:'7260000000000000007'}]);
+  expect(events[5]?.user).toBeUndefined();
+  expect(events.every(e=>e.origin==='live')).toBe(true);
+  for(const event of events)expect(deserializeChatEvent(serializeChatEvent(event))).toEqual(JSON.parse(JSON.stringify(event)));
+  handle.close();driver.emit('like',{...like,common:{...c,msgId:'27'}});
+  expect(events).toHaveLength(6);
+ }finally{handle.close();}
+});
+
+
+it('does not let audience activity evict chat, and applies deletes to their own room',async()=>{
+ const timeline=new ChatTimeline({limit:2});
+ const chat=normalizeTikTokEvent('chat',message,context)!;
+ const other=normalizeTikTokEvent('chat',{...message,common:{...common,roomId:'999'}},{...context,roomId:'999',channel:'other'})!;
+ timeline.applyMany([chat,other]);
+ for(let i=0;i<20;i++)timeline.apply(normalizeTikTokEvent('like',{common:{...common,msgId:'like-'+i},user,count:1,total:'20'},context)!);
+ expect(timeline.visibleEvents()).toEqual([chat,other]);
+ const {normalizeTikTokDeletions}=await import('../src/platforms/tiktok');
+ timeline.applyMany(normalizeTikTokDeletions({common:{...common,msgId:'delete'},deleteMsgIds:[common.msgId]},context));
+ expect(timeline.visibleEvents()).toEqual([other]);
+ const sameUser=normalizeTikTokEvent('chat',{...message,common:{...common,msgId:'second-message'}},context)!;
+ timeline.apply(sameUser);
+ timeline.applyMany(normalizeTikTokDeletions({common:{...common,msgId:'clear'},deleteUserIds:[user.id]},context));
+ expect(timeline.visibleEvents()).toEqual([other]);
+});
+
+
+it('does not infer activity from invalid payloads or another provider',()=>{
+ for(const value of [undefined,-1,0,1.5,'7',Infinity]){
+  expect(normalizeTikTokEvent('like',{common,user,count:value},context)).toBeNull();
+ }
+ expect(normalizeTikTokEvent('like',{common,user:undefined,count:3},context)).toBeNull();
+ expect(normalizeTikTokEvent('share',{common:{...common,msgId:''},user},context)).toBeNull();
+ const like=normalizeTikTokEvent('like',{common,user,count:3,total:'not a number'},context)!;
+ expect(toSocialSignal(like).tiktokAudience).toEqual({kind:'like',count:3});
+ expect(toSocialSignal({...like,platform:'twitch'}).tiktokAudience).toBeUndefined();
 });

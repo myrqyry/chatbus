@@ -50,8 +50,9 @@ identity. Initial backlog is disabled, bounded event-ID dedupe is scoped
 to the connection. Gifts carry gift ID, name, repeat count and known
 diamondsPerGift; no fiat amount or currency is fabricated. Pending
 streaks and unknown gift type are not admitted as completed gifts.
-Native TikTok emote placement, badges, like/share events, subscriptions,
-moderation, and account-authenticated operations are not implemented.
+Native TikTok emote placement, badges, subscriptions and
+account-authenticated operations are not implemented. Like/share/join
+and scoped deletion support is described in the 2026-12-07 update below.
 Gift/follow normalization is fixture-tested, not observed live.
 
 ## Consumer boundary
@@ -104,3 +105,34 @@ the underlying disconnect after closing the relay client. A quiet or
 offline room can fail the bounded observation; do not infer that all
 TikTok streams are guaranteed accessible. No consumer UI changes,
 deployment, credentials, or purchases are in this checkpoint.
+
+
+## 2026-12-07 — audience evidence and deletion batches
+
+The installed MIT connector 2.4.0 and v3 proto 0.2.3 already expose
+`like`, `share`, `member` and `imDelete`. The adapter now observes
+these events without a dependency upgrade or separate bridge process.
+Likes carry the explicit positive batch count and the provider's
+decimal-string total (no lossy conversion). Shares preserve a positive
+reported shareCount without interpreting it as a delta. Only member
+action JOINED (1) is a join, not SUBSCRIBED (3). These are structured
+system events and project optional `tiktokAudience` evidence on the
+existing v1 social signal. High-frequency activity does not occupy
+chat timeline slots. No new automated action or alert rule is implied.
+
+Deletion batches emit individual existing message-delete and
+chat-clear-user events with exact target IDs, scoped room and
+deterministic per-target delivery IDs. Deduplicate targets and reject
+foreign-room batches. Each target array is bounded to 1000 entries.
+A removal is not evidence of a ban, timeout, or moderator identity.
+No caller can infer a verified viewer count from ambiguous room-user
+sequence totals. Keep confirmed gift-streak behavior, manual retry,
+and the existing signing/license constraints.
+
+Reference inspected: https://github.com/pruebagonzalez605-lgtm/chatterino-tiktok-bridge
+(no explicit license; no source copied). Existing pinned SDK definitions
+and actual v3 encode/decode fixtures are the implementation basis.
+This update has controlled driver and timeline coverage, not a new
+live-provider qualification. Overlay Kit's published vendor pin is
+unchanged. Veyax's existing social/WebSocket tests passed, but its
+TikTok platform allowlist remains unchanged; no routing enabled.
