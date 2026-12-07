@@ -54,7 +54,7 @@ async function fetchCatalog(fetcher:typeof fetch):Promise<Catalog>{
 }
 /** Channel-independent catalog. One bounded request per runtime, not per user;
  * index only exact public Twitch IDs. No persistent store or artwork bundling. */
-export function createChatterinoBadgeLoader(fetcher:typeof fetch=(...args)=>fetch(...args),now=Date.now){
+export function createChatterinoBadgeLoader(fetcher:typeof fetch=(input,init)=>fetch(input,init),now=Date.now){
  let cached:EnrichmentResult<Catalog>|undefined,expires=0,pending:Promise<EnrichmentResult<Catalog>>|undefined;
  function catalog(){
   if(pending)return pending;
