@@ -89,3 +89,31 @@ describe('fetchWithTimeout', () => {
     expect(error).toMatchObject({ status: 404, url: 'https://example.com/missing' });
   });
 });
+
+describe('transport isolation', () => {
+  afterEach(() => vi.unstubAllGlobals());
+  it('uses the caller transport without changing global fetch', async () => {
+    const globalFetch = vi.fn().mockRejectedValue(new Error('unexpected global fetch'));
+    vi.stubGlobal('fetch', globalFetch);
+    const transport = vi.fn().mockResolvedValue(new Response('{"ok":true}'));
+    await expect(fetchJson('https://example.com/data', {}, 1000, 0, transport)).resolves.toEqual({ ok: true });
+    expect(transport).toHaveBeenCalledTimes(1);
+    expect(globalFetch).not.toHaveBeenCalled();
+  });
+  it('does not dispatch a request if already cancelled', async () => {
+    const controller = new AbortController();
+    controller.abort();
+    const transport = vi.fn().mockResolvedValue(new Response('{}'));
+    vi.stubGlobal('fetch', transport);
+    await expect(fetchWithTimeout('https://example.com/data', { signal: controller.signal }, 1000, 0)).rejects.toMatchObject({name: 'AbortError'});
+    expect(transport).not.toHaveBeenCalled();
+  });
+  it('releases discarded server-error bodies before retrying', async () => {
+    const cancel = vi.fn();
+    const transport = vi.fn().mockResolvedValueOnce(new Response(new ReadableStream({cancel}), {status: 503}))
+      .mockResolvedValueOnce(new Response('{}'));
+    vi.stubGlobal('fetch', transport);
+    await fetchWithTimeout('https://example.com/data', {}, 1000, 1);
+    expect(cancel).toHaveBeenCalledTimes(1);
+  });
+});
