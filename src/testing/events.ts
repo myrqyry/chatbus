@@ -11,6 +11,9 @@ import type {
 const CHAT_EVENT_TYPES: ReadonlySet<string> = new Set<ChatEventType>([
   'message',
   'message-delete',
+  'message-pin',
+  'message-unpin',
+  'bits-leaderboard',
   'user-timeout',
   'user-ban',
   'subscription','subscription-received','subscription-end','reward-update','reward-catalog','broadcast-state-reset',
@@ -61,6 +64,7 @@ const BADGE_PROVIDERS = new Set([
   '7tv',
   'bttv',
   'ffz',
+  'chatterino',
   'custom',
 ]);
 
@@ -215,6 +219,7 @@ const isBadge = (value: unknown): boolean => {
     isOptionalString(badge.name) &&
     isOptionalString(badge.title) &&
     isOptionalString(badge.tooltip) &&
+    isOptionalString(badge.svgBody) &&
     Array.isArray(badge.images) && badge.images.every(isBadgeImage) &&
     isOptionalFiniteNumber(badge.slot) &&
     isOptionalString(badge.replaces) &&
@@ -381,6 +386,7 @@ const isEmote = (value: unknown): boolean => {
     (emote.altUrls === undefined || isStringArray(emote.altUrls)) &&
     isOptionalBoolean(emote.animated) &&
     isOptionalString(emote.ownerName) &&
+    isOptionalFiniteNumber(emote.modifierFlags) &&
     (emote.images === undefined || (
       Array.isArray(emote.images) && emote.images.every(isEmoteImage)
     )) &&

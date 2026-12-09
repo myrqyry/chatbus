@@ -146,3 +146,29 @@ describe('chat event test and replay helpers', () => {
     })).toBe(false);
   });
 });
+
+describe('current event contract parity', () => {
+  it.each(['message-pin', 'message-unpin', 'bits-leaderboard'] as const)('round-trips %s', type => {
+    const event = createTestChatEvent(type);
+    expect(deserializeChatEvent(serializeChatEvent(event))).toEqual(event);
+  });
+
+  it('round-trips Chatterino badge metadata and rejects malformed SVG metadata', () => {
+    const badge = { id: 'supporter', provider: 'chatterino', scope: 'user', images: [], svgBody: '<path/>' };
+    const event = { ...createTestChatEvent('message'), user: { platform: 'twitch', username: 'test', badges: [badge] } };
+    expect(isChatEvent(event)).toBe(true);
+    expect(deserializeChatEvent(JSON.stringify(event))).toEqual(event);
+    expect(isChatEvent({ ...event, user: { ...event.user, badges: [{ ...badge, svgBody: 12 }] } })).toBe(false);
+  });
+
+  it('validates optional emote modifier flags', () => {
+    const emote = { code: 'Wave', id: '1', url: 'https://example.test/wave.png', zeroWidth: false, provider: 'ffz', modifierFlags: 2 };
+    const event = createTestMessageEvent();
+    const withFlags = (modifierFlags: unknown) => ({
+      ...event,
+      message: { ...event.message, fragments: [{ type: 'emote', text: 'Wave', emote: { ...emote, modifierFlags }, overlays: [], modifiers: [] }] },
+    });
+    expect(isChatEvent(withFlags(2))).toBe(true);
+    expect(isChatEvent(withFlags('2'))).toBe(false);
+  });
+});
