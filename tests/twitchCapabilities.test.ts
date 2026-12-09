@@ -146,3 +146,8 @@ describe('Twitch capability planning', () => {
   });
 
 });
+
+it('advertises messages and donations normalized from chat notifications',()=>{
+ const entry=TWITCH_CAPABILITY_REGISTRY.chat.subscriptions.find(s=>s.type==='channel.chat.notification');
+ expect(entry?.normalizedEventTypes).toEqual(expect.arrayContaining(['message','donation']));
+});

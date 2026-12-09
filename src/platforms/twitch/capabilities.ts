@@ -135,7 +135,7 @@ export const TWITCH_CAPABILITY_REGISTRY: Readonly<Record<TwitchCapabilityId, Twi
     subscriptions: [
       chatSubscription('channel.chat.message', ['message', 'cheer']),
       chatSubscription('channel.chat.message_delete', ['message-delete']),
-      chatSubscription('channel.chat.notification', ['subscription', 'gift-subscription', 'raid', 'system']),
+      chatSubscription('channel.chat.notification', ['subscription', 'gift-subscription', 'raid', 'message', 'donation', 'system']),
       chatSubscription('channel.chat_settings.update', ['room-state']),
       chatSubscription('channel.chat.clear', ['system']),
       chatSubscription('channel.chat.clear_user_messages', ['system']),
