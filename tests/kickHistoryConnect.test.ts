@@ -112,3 +112,9 @@ describe('Kick initial history + realtime handoff',()=>{
   });
 
 });
+
+it('rejects an invalid requested history limit before channel lookup',async()=>{
+ const resolveChannel=vi.fn(async()=>channel);
+ await expect(connectKickChat({channel:'example',resolveChannel,emitInitialHistory:true,initialHistoryLimit:0,onEvent:vi.fn()})).rejects.toThrow(RangeError);
+ expect(resolveChannel).not.toHaveBeenCalled();
+});

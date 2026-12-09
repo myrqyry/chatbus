@@ -4,6 +4,8 @@ import type { EmoteSet } from '../../types/emotes';
 export interface KickChannelInfo {
   id?: number;
   slug?: string;
+  user_id?: number | string;
+  user?: { id?: number | string };
   chatroom?: { id?: number };
   [key: string]: unknown;
 }
@@ -11,6 +13,7 @@ export interface KickChannelInfo {
 export interface KickResolvedChannel {
   channelName: string;
   channelId?: string;
+  userId?: string;
   chatroomId: number;
   raw?: unknown;
 }

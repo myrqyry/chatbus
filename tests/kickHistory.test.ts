@@ -8,15 +8,15 @@ describe('Kick recent chat history',()=>{
  it('normalizes bounded recent messages oldest-first using the resolved channel identity',async()=>{
   const payload={data:{messages:[
    {id:'new',chat_id:92723,user_id:2,content:'newest',created_at:'2026-11-02T22:21:14Z',sender:{id:2,username:'New',identity:{color:'#123456',badges:[]}}},
-   {id:'old',chat_id:92723,user_id:1,content:'older',created_at:'2026-11-02T22:21:06Z',sender:{id:1,username:'Old',identity:{color:'#654321',badges:[]}}},
+   {id:'old',chat_id:92723,user_id:1,content:'older LOCAL',created_at:'2026-11-02T22:21:06Z',sender:{id:1,username:'Old',identity:{color:'#654321',badges:[]}}},
   ]}};
   const fetcher=vi.fn(async()=>new Response(JSON.stringify(payload),{status:200,headers:{'content-type':'application/json'}}));
   vi.stubGlobal('fetch',fetcher);
-  const events=await fetchKickRecentMessages(channel,{limit:20});
+  const events=await fetchKickRecentMessages(channel,{limit:20,emotes:{LOCAL:{id:'local',code:'LOCAL',provider:'7tv',url:'https://example.test/e.webp',zeroWidth:false}}});
   expect(fetcher).toHaveBeenCalledWith('https://kick.com/api/v2/channels/92723/messages',expect.objectContaining({headers:{Accept:'application/json'}}));
   expect(events.map(event=>event.message?.id)).toEqual(['old','new']);
   expect(events.map(event=>event.origin)).toEqual(['replay','replay']);
-  expect(events[0]).toMatchObject({platform:'kick',channelId:'92723',channelName:'nickwhite',message:{text:'older'}});
+  expect(events[0]).toMatchObject({platform:'kick',channelId:'92723',channelName:'nickwhite',message:{text:'older LOCAL',fragments:[{type:'text',text:'older '},{type:'emote',emote:{id:'local'}}]}});
  });
 
  it('drops malformed rows and obeys the newest-N bound before reversing',async()=>{

@@ -33,7 +33,12 @@ export async function resolveKickChannel(
     throw new Error('Kick channel response did not include a valid chatroom id');
   }
 
+  const userId = [info.user_id, info.user?.id].find(value =>
+    (typeof value === 'number' && Number.isSafeInteger(value) && value > 0) ||
+    (typeof value === 'string' && /^[1-9]\d*$/.test(value)),
+  );
   return {
+    ...(userId !== undefined ? { userId: String(userId) } : {}),
     channelName: info.slug || channelName,
     channelId: info.id == null ? undefined : String(info.id),
     chatroomId,

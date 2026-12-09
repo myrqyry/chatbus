@@ -217,8 +217,9 @@ export function connectTikTokChat(options: TikTokConnectOptions): TikTokConnecti
       });
       const state = await target.connect();
       if (closed) { await release(target); return; }
-      if (!state.isConnected || !id(state.roomId)) { fail('TikTok LIVE did not confirm room readiness'); return; }
-      roomId = state.roomId; ready = true; clearDeadline();
+      const resolvedRoomId = id(state.roomId);
+      if (!state.isConnected || !resolvedRoomId) { fail('TikTok LIVE did not confirm room readiness'); return; }
+      roomId = resolvedRoomId; ready = true; clearDeadline();
       options.onStateChange?.('connected');
     } catch (error) {
       // SDK errors can contain signing credentials in request descriptions.

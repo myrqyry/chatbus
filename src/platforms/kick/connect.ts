@@ -1,7 +1,7 @@
 import type { KickChatConnection, KickConnectOptions, KickResolvedChannel } from './types';
 import { resolveKickChannel } from './channel';
 import { normalizeKickEvent } from './normalize';
-import { fetchKickRecentMessages } from './history';
+import { fetchKickRecentMessages, normalizeKickHistoryLimit } from './history';
 import type { ChatEvent } from '../../types/chat';
 import { parseKickPusherFrame } from './protocol';
 import { createKickSocket,kickReconnectDelay } from './socket';
@@ -24,6 +24,7 @@ export async function connectKickChat(options: KickConnectOptions): Promise<Kick
   if (!channelName) throw new Error('Kick channel name must not be empty');
 
   if(options.signal?.aborted)throw abortError();
+  if(options.emitInitialHistory)normalizeKickHistoryLimit(options.initialHistoryLimit);
   const resolver=options.resolveChannel??((name:string,signal?:AbortSignal)=>resolveKickChannel(name,{signal}));
   let channel: KickResolvedChannel;
   let snapshotTime=Date.now();
@@ -183,6 +184,7 @@ export async function connectKickChat(options: KickConnectOptions): Promise<Kick
   if (historyPending) {
     void fetchKickRecentMessages(channel, {
       limit: options.initialHistoryLimit,
+      emotes: options.getEmotes?.() ?? options.emotes,
       signal: historyController.signal,
     }).then(events => {
       if (closed || !historyPending) return;

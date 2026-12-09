@@ -12,7 +12,7 @@ describe('shared Kick channel metadata',()=>{
   const work=[resolveKickChannel('Garden'),resolveKickChannel('garden'),fetchKickUserAvatar('garden'),catalog.loadChannel('garden',()=>{})] as const;
   expect(fetcher).toHaveBeenCalledTimes(1);
   release(Response.json(payload));const [chat,emotes,image]=await Promise.all(work);
-  expect(chat.chatroomId).toBe(30);expect(emotes.channelId).toBe('20');expect(image).toBe(avatar);
+  expect(chat.chatroomId).toBe(30);expect(chat).toMatchObject({channelId:'20',userId:'7'});expect(emotes.channelId).toBe('20');expect(image).toBe(avatar);
   expect(catalog.resolve([{provider:'kick',id:'subscriber',version:'1'}])[0]?.images[0]?.url).toBe(badge);
  });
  it('cancels callers independently and aborts shared transport only when nobody remains',async()=>{

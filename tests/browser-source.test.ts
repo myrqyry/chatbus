@@ -43,11 +43,11 @@ describe('browser public chat transport',()=>{
   expect(close).toHaveBeenCalledOnce();
  });
  it('loads global and channel Kick 7TV without a relay',async()=>{
-  resolve.mockResolvedValue({channelId:'42'});
+  resolve.mockResolvedValue({channelId:'42',userId:'71'});
   global.mockResolvedValue({candidates:[],status:{ok:true}});
   channel.mockResolvedValue({candidates:[],status:{ok:false}});
   expect(await createBrowserChatSource().emotes('example','kick')).toEqual({emotes:{},complete:false});
-  expect(channel).toHaveBeenCalledWith('42');
+  expect(channel).toHaveBeenCalledWith('71');
  });
  it('supports official YouTube only with a caller-owned key, never anonymously',async()=>{
   const onEvent=vi.fn(),close=vi.fn();
@@ -70,4 +70,14 @@ describe('browser public chat transport',()=>{
   }
   expect(irc).not.toHaveBeenCalled();
  });
+});
+
+it('emits disconnected once when the browser wrapper cancels pending setup',async()=>{
+ let finish!:(v:{close:()=>void})=>void;
+ kick.mockImplementation(()=>new Promise(r=>{finish=r}));
+ const onStateChange=vi.fn();
+ const handle=createBrowserChatSource().connect({platform:'kick',channel:'example',onEvent:vi.fn(),onStateChange});
+ handle.close();handle.close();
+ finish({close:vi.fn()});await Promise.resolve();
+ expect(onStateChange.mock.calls.map(c=>c[0])).toEqual(['connecting','disconnected']);
 });

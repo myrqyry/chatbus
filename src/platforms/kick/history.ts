@@ -1,4 +1,5 @@
 import {fetchJson} from '../../network/fetch';
+import type {EmoteSet} from '../../types/emotes';
 import type {ChatEvent} from '../../types/chat';
 import {normalizeKickEvent} from './normalize';
 import type {KickChatMessagePayload,KickResolvedChannel,KickSenderIdentity} from './types';
@@ -11,9 +12,10 @@ const isRecord=(value:unknown):value is Record<string,unknown>=>
 export interface KickHistoryOptions {
   limit?:number;
   signal?:AbortSignal;
+  emotes?:EmoteSet;
 }
 
-const normalizeLimit=(value:number|undefined):number=>{
+export const normalizeKickHistoryLimit=(value:number|undefined):number=>{
   if(value===undefined)return HISTORY_LIMIT_DEFAULT;
   if(!Number.isInteger(value)||value<1||value>HISTORY_LIMIT_MAX)
     throw new RangeError(`Kick history limit must be between 1 and ${HISTORY_LIMIT_MAX}`);
@@ -48,8 +50,8 @@ export async function fetchKickRecentMessages(
   channel:KickResolvedChannel,
   options:KickHistoryOptions={},
 ):Promise<ChatEvent[]> {
+  const limit=normalizeKickHistoryLimit(options.limit);
   if(!channel.channelId)return [];
-  const limit=normalizeLimit(options.limit);
   const response=await fetchJson<unknown>(
     `https://kick.com/api/v2/channels/${encodeURIComponent(channel.channelId)}/messages`,
     {headers:{Accept:'application/json'},signal:options.signal},
@@ -63,6 +65,7 @@ export async function fetchKickRecentMessages(
     const event=normalizeKickEvent({type:'ChatMessage',data:payload},{
       channelName:channel.channelName,
       channelId:channel.channelId,
+      emotes:options.emotes,
     });
     return event?[{...event,origin:'replay' as const}]:[];
   }).reverse();

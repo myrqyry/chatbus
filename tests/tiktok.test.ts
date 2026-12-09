@@ -168,3 +168,16 @@ it('does not infer activity from invalid payloads or another provider',()=>{
  expect(toSocialSignal(like).tiktokAudience).toEqual({kind:'like',count:3});
  expect(toSocialSignal({...like,platform:'twitch'}).tiktokAudience).toBeUndefined();
 });
+
+it('accepts a safe numeric room ID from the driver and exposes deletion normalization at the root',async()=>{
+ const driver=new Driver(),onEvent=vi.fn(),onStateChange=vi.fn();
+ driver.connect.mockResolvedValue({isConnected:true,roomId:42 as unknown as string});
+ const handle=connectTikTokChat({channel:'creator',createDriver:()=>driver,onEvent,onStateChange});
+ try{
+  await vi.waitFor(()=>expect(onStateChange).toHaveBeenCalledWith('connected'));
+  driver.emit('chat',{...message,common:{...common,roomId:'42'}});
+  expect(onEvent).toHaveBeenCalledWith(expect.objectContaining({channelId:'42',type:'message'}));
+  const root=await import('../src/index');
+  expect(root).toHaveProperty('normalizeTikTokDeletions',expect.any(Function));
+ }finally{handle.close();}
+});

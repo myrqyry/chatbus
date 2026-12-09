@@ -34,18 +34,24 @@ export function createBrowserChatSource(config:{loadKickPublicTransport?:(signal
    if(platform==='twitch')return connectTwitchIrcChat(options);
    const controller=new AbortController();
    let closed=false,active:{close():void}|undefined;
+   let lastState:import('./types/chat').ChatConnectionState|undefined;
+   const updateState=(state:import('./types/chat').ChatConnectionState)=>{
+    if(state==='disconnected'&&lastState===state)return;
+    lastState=state;options.onStateChange?.(state);
+   };
    const close=()=>{
     if(closed)return;
     closed=true;controller.abort();active?.close();active=undefined;
     options.signal?.removeEventListener('abort',close);
+    if(lastState!==undefined)updateState('disconnected');
    };
    if(options.signal?.aborted){close();return {close};}
    options.signal?.addEventListener('abort',close,{once:true});
-   options.onStateChange?.('connecting');
+   updateState('connecting');
    const callbacks={
     signal:controller.signal,
     onEvent:(event:import('./types/chat').ChatEvent)=>{if(!closed)options.onEvent(event);},
-    onStateChange:(state:import('./types/chat').ChatConnectionState)=>{if(!closed)options.onStateChange?.(state);},
+    onStateChange:(state:import('./types/chat').ChatConnectionState)=>{if(!closed)updateState(state);},
     onError:(error:Error)=>{if(!closed)options.onError?.(platform==='youtube'?new Error(error.message.replaceAll(youtubeKey!,'[redacted]')):error);},
    };
    const pending=platform==='youtube'
@@ -53,7 +59,7 @@ export function createBrowserChatSource(config:{loadKickPublicTransport?:(signal
     :connectKickChat({...options,retryInitialLookup:true,emitInitialHistory:false,socket:{resolvePublicPusher:config.loadKickPublicTransport??loadKickPublicTransport},...callbacks});
    void pending.then(connection=>{if(closed)connection.close();else active=connection;},error=>{
     if(closed)return;
-    options.onStateChange?.('error');
+    updateState('error');
     const message=error instanceof Error?error.message:platform+' browser connection failed';
     options.onError?.(new Error(platform==='youtube'?message.replaceAll(youtubeKey!,'[redacted]'):message));
    });
@@ -64,8 +70,8 @@ export function createBrowserChatSource(config:{loadKickPublicTransport?:(signal
    if(platform==='twitch')return fetchChannelEmotesDetailed(channel);
    if(platform==='youtube')return {emotes:{},complete:true};
    const resolved=await resolveKickChannel(channel);
-   const results=await Promise.all([fetchGlobalSevenTv(),...(resolved.channelId?[fetchKickChannelSevenTv(resolved.channelId)]:[])]);
-   return {emotes:mergeCandidates(results.flatMap(r=>r.candidates)),complete:results.every(r=>r.status.ok)};
+   const results=await Promise.all([fetchGlobalSevenTv(),...(resolved.userId?[fetchKickChannelSevenTv(resolved.userId)]:[])]);
+   return {emotes:mergeCandidates(results.flatMap(r=>r.candidates)),complete:Boolean(resolved.userId)&&results.every(r=>r.status.ok)};
   },
  };
 }
