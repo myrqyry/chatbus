@@ -78,3 +78,5 @@ export {connectBrowserTwitchBroadcaster,type BrowserTwitchBroadcasterOptions,typ
 export {fetchTwitchSharedChatState,fetchTwitchPinnedMessage,type TwitchCurrentChatStateOptions} from './platforms/twitch/current-chat-state';
 
 export {fetchTwitchBitsLeaderboard,validateBitsLeaderboard,type BitsLeaderboardOptions,type BitsLeaderboardEvidence,type BitsLeaderboardPeriod} from './platforms/twitch/bits-leaderboard';
+
+export {parseApprovedEmoteSource,getEmotePixelProxyUrl,PUBLIC_EMOTE_PROXY_ENDPOINT} from './emotes/pixel-proxy';

@@ -104,3 +104,22 @@ Normalized Twitch Cheermotes retain both dark and light collections and both ani
 Use `mergeCandidates()` for candidate collisions, then keep the resulting `EmoteSet` as the parser-facing map. Preserve the provider candidate list separately when live provider updates need precedence recomputation.
 
 For image rendering, prefer `resolveEmoteAsset()` for one chosen source or `emoteAssetCandidates()` when the application wants a retry chain. Do not reimplement provider precedence or infer 7TV zero-width state from base metadata in application code.
+
+### Optional pixel-readable artwork
+
+Normal display uses the original provider image URL. Consumers that decode
+pixels (Hitumote's material simulation and Sketchy Chat's tracing) can use
+`getEmotePixelProxyUrl(source, 'public-pages')` from the pinned package or
+browser entrypoint. It returns the restricted existing Sketchy Chat Vercel
+endpoint only for approved HTTPS provider artwork; otherwise null. The
+endpoint currently permits the common `https://myrqyry.github.io` origin
+(including Hitumote, Sketchy Chat, Overlay Kit and Chatbus project sites).
+The optional `same-origin` mode assumes the app actually provides
+`/api/emote`. The client helper never changes the normalized provider URL
+or sends credentials; callers should use anonymous image loads or
+`credentials: 'omit'` and keep a fail-soft path. The service must enforce
+its own allowlist, media signature checks, body limit and timeouts.
+GitHub Pages itself is not a relay. This uses an existing service, not a
+new Chatbus-hosted proxy or a generic URL fetcher. Overlay Kit's normal
+image and canvas-display path does not require pixel readback; keep it
+direct unless an actual readback feature needs this facility.

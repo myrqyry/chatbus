@@ -62,6 +62,7 @@ export type {
 } from './types/chat';
 export { mergeCandidates } from './emotes/registry';
 export { emoteAssetCandidates, resolveEmoteAsset } from './emotes/assets';
+export { parseApprovedEmoteSource, getEmotePixelProxyUrl, PUBLIC_EMOTE_PROXY_ENDPOINT } from './emotes/pixel-proxy';
 export { parseMessageFragments, twitchEmoteSpansFromTag } from './messages/parse';
 export {
   createTwitchNativeEmote,
