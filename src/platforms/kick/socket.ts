@@ -67,6 +67,9 @@ const tokenFrom=(value:unknown):string|null=>{
   return typeof data.token==='string'&&data.token?data.token:null;
 };
 
+const withAdditionalChannels=(base:string[],additional?:string[]):string[]=>
+  [...new Set([...base,...(additional??[]).map(channel=>channel.trim()).filter(Boolean)])];
+
 const centrifugoChannels=(chatroomId:number,channelId?:string):string[]=>[
   ...(channelId?[`channel_${channelId}`,`channel.${channelId}`]:[]),
   `chatroom_${chatroomId}`,
@@ -194,7 +197,6 @@ export function createKickSocket(
         ));
         socket?.close();
         return;
-        continue;
       }
       if(request.kind==='connect'){
         const reply=isRecord(frame.connect)?frame.connect:null;
@@ -205,14 +207,14 @@ export function createKickSocket(
           ping*1000+10_000,
         );
         scheduleRefresh(reply,clientId,currentGeneration);
-        const channels=centrifugoChannels(chatroomId,options.channelId);
+        const channels=withAdditionalChannels(centrifugoChannels(chatroomId,options.channelId),options.additionalChannels);
         awaiting=new Set(channels);
         for(const channel of channels){
           const subscribeId=nextId++;
           pending.set(subscribeId,{kind:'subscribe',channel});
           send({subscribe:{channel},id:subscribeId});
         }
-        return;
+        continue;
       }
       if(request.kind==='subscribe'&&request.channel){
         if(!isRecord(frame.subscribe)){socket?.close();return;}
@@ -220,7 +222,11 @@ export function createKickSocket(
         continue;
       }
       if(request.kind==='refresh'){
-        scheduleRefresh(isRecord(frame.refresh)?frame.refresh:null,clientId,currentGeneration);
+        if(!isRecord(frame.refresh)){
+          options.onError?.(new Error('Kick Centrifugo invalid refresh reply'));
+          socket?.close();return;
+        }
+        scheduleRefresh(frame.refresh,clientId,currentGeneration);
       }
     }
   };
@@ -247,7 +253,7 @@ export function createKickSocket(
         options.inactivityTimeoutMs??DEFAULT_INACTIVITY_TIMEOUT_MS,
         timeout?timeout+WATCHDOG_INTERVAL_MS:0,
       );
-      const channels=pusherChannels(chatroomId,options.channelId);
+      const channels=withAdditionalChannels(pusherChannels(chatroomId,options.channelId),options.additionalChannels);
       awaiting=new Set(channels);
       for(const channel of channels)send({event:'pusher:subscribe',data:{auth:'',channel}});
       return;
@@ -315,6 +321,7 @@ export function createKickSocket(
       if(stopped)return;
       pending.clear();
       awaiting.clear();
+      options.onClose?.();
       scheduleReconnect();
     };
   };
@@ -399,6 +406,7 @@ export function createKickSocket(
       if(current){
         current.onopen=current.onmessage=current.onerror=current.onclose=null;
         current.close();
+        options.onClose?.();
       }
       options.onStateChange?.('disconnected');
     },

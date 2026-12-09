@@ -238,7 +238,7 @@ describe('Kick socket lifecycle', () => {
 
   it('negotiates Centrifugo, authenticates, subscribes all current Kick chat feeds, and only then reports connected', async () => {
     const states:string[]=[];
-    const handle=createKickSocket(42,{channelId:'99',onStateChange:s=>states.push(s)});
+    const handle=createKickSocket(42,{channelId:'99',additionalChannels:[' fixture-extra ','chatroom_42','fixture-extra',''],onStateChange:s=>states.push(s)});
 
     await vi.waitFor(()=>expect(MockWebSocket.instances).toHaveLength(1));
     expect(fetcher).toHaveBeenCalledWith(
@@ -264,7 +264,7 @@ describe('Kick socket lifecycle', () => {
     ws.emitMessage(JSON.stringify({id:connect.id,connect:{expires:true,ttl:2700,ping:25}}));
     const subscriptions=ws.sent.slice(1).map(entry=>JSON.parse(entry));
     expect(subscriptions.map(frame=>frame.subscribe?.channel)).toEqual([
-      'channel_99','channel.99','chatroom_42','chatrooms.42','chatrooms.42.v2',
+      'channel_99','channel.99','chatroom_42','chatrooms.42','chatrooms.42.v2','fixture-extra',
     ]);
     expect(states.at(-1)).toBe('connecting');
 
@@ -273,6 +273,37 @@ describe('Kick socket lifecycle', () => {
     }
     expect(states.at(-1)).toBe('connected');
     handle.close();
+  });
+
+  it('handles bundled control frames and closes on an invalid refresh response',async()=>{
+    const handle=createKickSocket(42,{channelId:'99'});
+    try{
+      await vi.waitFor(()=>expect(MockWebSocket.instances).toHaveLength(1));
+      const ws=MockWebSocket.instances[0]!;ws.emitOpen();
+      const connect=JSON.parse(ws.sent[0]!);
+      ws.emitMessage(JSON.stringify({id:connect.id,connect:{expires:true,ttl:20,ping:25}})+'\n{}');
+      expect(ws.sent.at(-1)).toBe('{}');
+      for(const frame of ws.sent.slice(1,-1).map(row=>JSON.parse(row)))ws.emitMessage(JSON.stringify({id:frame.id,subscribe:{}}));
+      await vi.advanceTimersByTimeAsync(5000);
+      const refresh=JSON.parse(ws.sent.at(-1)!);
+      expect(refresh.refresh).toBeDefined();
+      ws.emitMessage(JSON.stringify({id:refresh.id}));
+      expect(ws.closeCount).toBe(1);
+    }finally{handle.close();}
+  });
+
+  it('reports socket close once per transport and on explicit shutdown',async()=>{
+    const onClose=vi.fn();
+    const handle=createKickSocket(42,{appKey:'fixture',onClose});
+    try{
+      const ws=MockWebSocket.instances[0]!;
+      ws.emitClose();
+      expect(onClose).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(1000);
+      await vi.waitFor(()=>expect(MockWebSocket.instances).toHaveLength(2));
+      handle.close();handle.close();
+      expect(onClose).toHaveBeenCalledTimes(2);
+    }finally{handle.close();}
   });
 
   it('unwraps Centrifugo publications into the existing Kick event envelope and answers server pings', async()=>{
@@ -305,10 +336,12 @@ describe('Kick socket lifecycle', () => {
 
   it('refreshes public Pusher metadata on reconnect without negotiating from the browser', async()=>{
     const resolvePublicPusher=vi.fn().mockResolvedValueOnce({appKey:'publickey1',cluster:'us2'}).mockResolvedValueOnce({appKey:'publickey2',cluster:'eu'});
-    const handle=createKickSocket(42,{channelId:'99',resolvePublicPusher});
+    const handle=createKickSocket(42,{channelId:'99',resolvePublicPusher,additionalChannels:['fixture-extra','fixture-extra']});
     try{
       await vi.waitFor(()=>expect(MockWebSocket.instances).toHaveLength(1));
       expect(MockWebSocket.instances[0]!.url).toContain('ws-us2.pusher.com/app/publickey1');
+      MockWebSocket.instances[0]!.emitMessage(JSON.stringify({event:'pusher:connection_established',data:'{}'}));
+      expect(MockWebSocket.instances[0]!.sent.map(row=>JSON.parse(row).data.channel).filter(c=>c==='fixture-extra')).toHaveLength(1);
       MockWebSocket.instances[0]!.emitClose();
       await vi.advanceTimersByTimeAsync(1000);
       await vi.waitFor(()=>expect(MockWebSocket.instances).toHaveLength(2));
