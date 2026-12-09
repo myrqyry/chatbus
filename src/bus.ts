@@ -68,7 +68,7 @@ const targetFor = (spec: ChatBusConnectionSpec): string => {
 
 export function createChatBus(options: ChatBusOptions): ChatBus {
   const handles = new Map<string, ChatBusConnectionHandle>();
-  const pending = new Set<string>();
+  const pending = new Map<string, () => void>();
   const state = new Map<string, ChatBusConnectionState>();
 
   const updateState = (
@@ -89,19 +89,36 @@ export function createChatBus(options: ChatBusOptions): ChatBus {
     if (!target) throw new Error(`${spec.platform} connection target must not be empty`);
     const id = spec.id?.trim() || `${spec.platform}:${target.toLowerCase()}`;
     if (handles.has(id) || pending.has(id)) throw new Error(`Chatbus connection already exists: ${id}`);
-    pending.add(id);
 
     const context: ChatBusErrorContext = { id, platform: spec.platform, target };
-    const onStateChange = (next: ChatConnectionState) => updateState(id, spec.platform, target, next);
-    const onError = (error: Error) => options.onError?.(error, context);
+    const controller = new AbortController();
+    const signal = spec.options.signal
+      ? AbortSignal.any([spec.options.signal, controller.signal])
+      : controller.signal;
+    const cancel = () => {
+      controller.abort();
+      updateState(id, spec.platform, target, 'disconnected');
+    };
+    pending.set(id, cancel);
+    const onStateChange = (next: ChatConnectionState) => {
+      if (!controller.signal.aborted) updateState(id, spec.platform, target, next);
+    };
+    const onError = (error: Error) => {
+      if (!controller.signal.aborted) options.onError?.(error, context);
+    };
+    const onEvent = (event: ChatEvent) => {
+      if (!controller.signal.aborted) options.onEvent(event);
+    };
     updateState(id, spec.platform, target, 'connecting');
 
     try {
+      signal.throwIfAborted();
       let closeConnection: () => void;
       if (spec.platform === 'twitch') {
         const connection = await connectTwitchChat({
           ...spec.options,
-          onEvent: options.onEvent,
+          signal,
+          onEvent,
           onStateChange,
           onError,
         });
@@ -109,32 +126,38 @@ export function createChatBus(options: ChatBusOptions): ChatBus {
       } else if (spec.platform === 'kick') {
         const connection = await connectKickChat({
           ...spec.options,
-          onEvent: options.onEvent,
+          signal,
+          onEvent,
           onStateChange,
           onError,
         });
         closeConnection = connection.close;
       } else if (spec.platform === 'tiktok') {
-        const connection = connectTikTokChat({...spec.options, onEvent: options.onEvent, onStateChange, onError});
+        const connection = connectTikTokChat({...spec.options, signal, onEvent, onStateChange, onError});
         closeConnection = connection.close;
       } else if (spec.transport === 'innertube') {
         if (!options.connectYouTubeInnertube) {
           throw new Error('YouTube InnerTube requires the optional Node connector; use createNodeChatBus or inject connectYouTubeInnertube');
         }
         const connection = await options.connectYouTubeInnertube({
-          ...spec.options, onEvent: options.onEvent, onStateChange, onError,
+          ...spec.options, signal, onEvent, onStateChange, onError,
         });
         closeConnection = connection.close;
       } else {
         const connection = await connectYouTubeChat({
           ...spec.options,
-          onEvent: options.onEvent,
+          signal,
+          onEvent,
           onStateChange,
           onError,
         });
         closeConnection = connection.close;
       }
 
+      if (signal.aborted) {
+        closeConnection();
+        signal.throwIfAborted();
+      }
       let closed = false;
       const handle: ChatBusConnectionHandle = {
         id,
@@ -143,6 +166,7 @@ export function createChatBus(options: ChatBusOptions): ChatBus {
         close: () => {
           if (closed) return;
           closed = true;
+          controller.abort();
           closeConnection();
           handles.delete(id);
           updateState(id, spec.platform, target, 'disconnected');
@@ -153,6 +177,10 @@ export function createChatBus(options: ChatBusOptions): ChatBus {
       return handle;
     } catch (error) {
       pending.delete(id);
+      if (signal.aborted) {
+        updateState(id, spec.platform, target, 'disconnected');
+        signal.throwIfAborted();
+      }
       const resolved = error instanceof Error ? error : new Error(`Failed to connect ${spec.platform}`);
       updateState(id, spec.platform, target, 'error');
       options.onError?.(resolved, context);
@@ -170,6 +198,7 @@ export function createChatBus(options: ChatBusOptions): ChatBus {
     },
     states: () => [...state.values()],
     close: () => {
+      for (const cancel of [...pending.values()]) cancel();
       for (const handle of [...handles.values()]) handle.close();
     },
   };

@@ -47,3 +47,35 @@ describe('managed unofficial YouTube reader', () => {
     bus.close();
   });
 });
+
+describe('bus shutdown during connection setup', () => {
+  it('cancels pending setup, disposes a late handle, and ignores its callbacks', async () => {
+    const close = vi.fn();
+    const events = vi.fn();
+    let finish!: () => void;
+    const gate = new Promise<void>(resolve => { finish = resolve; });
+    let signal: AbortSignal | undefined;
+    let emit!: (event: ChatEvent) => void;
+    const bus = createChatBus({
+      onEvent: events,
+      connectYouTubeInnertube: async options => {
+        signal = options.signal;
+        emit = options.onEvent;
+        await gate;
+        options.onStateChange?.('connected');
+        return {close, liveId: 'late'};
+      },
+    });
+    const pending = bus.connect({platform: 'youtube', transport: 'innertube', options: {liveId: 'late'}});
+    const rejected = expect(pending).rejects.toMatchObject({name: 'AbortError'});
+    bus.close();
+    const aborted = signal?.aborted;
+    emit({platform: 'youtube', type: 'message', timestamp: 0});
+    finish();
+    await rejected;
+    expect(aborted).toBe(true);
+    expect(close).toHaveBeenCalledOnce();
+    expect(events).not.toHaveBeenCalled();
+    expect(bus.states()).toMatchObject([{state: 'disconnected'}]);
+  });
+});
