@@ -174,8 +174,15 @@ export async function connectYouTubeChat(options: YouTubeConnectOptions): Promis
     channelName: options.channelName ?? resolved.channelName,
   };
   const controller = new AbortController();
-  const abort = () => controller.abort();
-  options.signal?.addEventListener('abort', abort, { once: true });
+  let closed = false;
+  const close = () => {
+    if (closed) return;
+    closed = true;
+    options.signal?.removeEventListener('abort', close);
+    controller.abort();
+    options.onStateChange?.('disconnected');
+  };
+  options.signal?.addEventListener('abort', close, { once: true });
   let pageToken: string | undefined;
   let connected = false;
   let firstPage = true;
@@ -245,6 +252,7 @@ export async function connectYouTubeChat(options: YouTubeConnectOptions): Promis
         const response = await request('/liveChat/messages', params, credentials, controller.signal);
         if (!response.ok) throw await responseError(response, 'YouTube live chat request');
         const payload = await response.json() as YouTubeLiveChatListResponse;
+        if (controller.signal.aborted) break;
         pageToken = payload.nextPageToken ?? pageToken;
 
         const wasConnected=connected;
@@ -331,17 +339,13 @@ export async function connectYouTubeChat(options: YouTubeConnectOptions): Promis
         }
       }
     }
-    if (!controller.signal.aborted) options.onStateChange?.('disconnected');
+    close();
   };
 
   void loop();
 
   return {
     liveChat,
-    close: () => {
-      options.signal?.removeEventListener('abort', abort);
-      if (!controller.signal.aborted) controller.abort();
-      options.onStateChange?.('disconnected');
-    },
+    close,
   };
 }

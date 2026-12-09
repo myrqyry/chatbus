@@ -42,6 +42,7 @@ export async function connectYouTubeInnertubeChat(
 
   // The dependency is loaded only for this optional Node-specific export.
   const { LiveChat } = await import('youtube-chat-next');
+  if (options.signal?.aborted) throw new DOMException('The operation was aborted.', 'AbortError');
   const target = options.handle
     ? { handle: candidates[0] }
     : options.channelId ? { channelId: candidates[0] } : { liveId: candidates[0] };

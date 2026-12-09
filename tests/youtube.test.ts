@@ -488,3 +488,16 @@ describe('YouTube live chat transport', () => {
     connection.close();
   });
 });
+
+it('reports one disconnect when the caller aborts an active poll',async()=>{
+ const controller=new AbortController(),states=vi.fn(),onEvent=vi.fn();
+ vi.stubGlobal('fetch',vi.fn(async()=>Response.json({items:[],pollingIntervalMillis:10000})));
+ try{
+  const handle=await connectYouTubeChat({liveChatId:'chat',apiKey:'fixture',signal:controller.signal,onEvent,onStateChange:states});
+  await vi.waitFor(()=>expect(states).toHaveBeenCalledWith('connected'));
+  controller.abort();
+  await vi.waitFor(()=>expect(states).toHaveBeenCalledWith('disconnected'));
+  handle.close();handle.close();
+  expect(states.mock.calls.filter(c=>c[0]==='disconnected')).toHaveLength(1);
+ }finally{vi.unstubAllGlobals();}
+});

@@ -133,3 +133,11 @@ describe('credential-free YouTube transport', () => {
     expect(errors).toEqual(['not live']);
   });
 });
+
+it('does not construct a reader when canceled across dependency import',async()=>{
+ const controller=new AbortController();
+ const pending=connectYouTubeInnertubeChat({liveId:'fixture',signal:controller.signal,onEvent:vi.fn()});
+ controller.abort();
+ await expect(pending).rejects.toMatchObject({name:'AbortError'});
+ expect(mocked.instances).toHaveLength(0);
+});
