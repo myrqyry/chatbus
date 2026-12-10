@@ -72,7 +72,7 @@ const parsePlainRange = (text: string, emotes: EmoteSet, fragments: ChatFragment
   while ((match = tokenPattern.exec(text)) !== null) {
     if (match.index > cursor) pushText(fragments, text.slice(cursor, match.index));
     const token = match[0];
-    const emote = emotes[token];
+    const emote = Object.hasOwn(emotes, token) ? emotes[token] : undefined;
     if (emote) appendEmote(fragments, token, emote);
     else pushText(fragments, token);
     cursor = match.index + token.length;
@@ -119,7 +119,7 @@ export function appendMessageFragments(
     const end = Math.min(span.end, text.length - 1);
     const code = text.slice(span.start, end + 1);
     const emote = span.emote ?? (span.provider && span.provider !== 'twitch'
-      ? emotes[code]
+      ? (Object.hasOwn(emotes, code) ? emotes[code] : undefined)
       : twitchEmote(span.id, code));
 
     if (emote) appendEmote(fragments, code, emote);

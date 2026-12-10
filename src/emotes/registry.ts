@@ -62,7 +62,7 @@ export const mergeCandidates = (
 ): EmoteSet => {
   const providerPriority = { ...DEFAULT_PROVIDER_PRIORITY, ...options.providerPriority };
   const scopePriority = { ...DEFAULT_SCOPE_PRIORITY, ...options.scopePriority };
-  const result: EmoteSet = {};
+  const result: EmoteSet = Object.create(null);
   const winners = new Map<string, EmoteCandidate>();
 
   for (const candidate of candidates) {

@@ -25,7 +25,7 @@ export function parseTwitchIrcLine(input: string): TwitchIrcFrame | null {
   const raw = input.replace(/\r?\n$/u, '');
   if (!raw || raw.length > MAX_BUFFER_LENGTH) return null;
   let rest = raw;
-  const tags: Record<string, string> = {};
+  const tags: Record<string, string> = Object.create(null);
   if (rest.startsWith('@')) {
     const end = rest.indexOf(' ');
     if (end <= 1) return null;
@@ -76,7 +76,7 @@ export interface TwitchIrcNormalizeContext {
 }
 
 const optionalTag = (tags: Record<string, string>, key: string): string | undefined =>
-  tags[key] || undefined;
+  Object.hasOwn(tags, key) ? tags[key] || undefined : undefined;
 const maybeInt = (value?: string): number | undefined => {
   if (!value || !/^\d+$/u.test(value)) return undefined;
   const parsed = Number(value);
@@ -203,7 +203,7 @@ export function normalizeTwitchIrcFrame(
   const text = isAction ? incomingText.slice(8, -1) : incomingText;
   const id = optionalTag(tags, 'id') ?? context.fallbackId;
   if (!id) return null;
-  const nativeEmotes: Record<string, string[]> = {};
+  const nativeEmotes: Record<string, string[]> = Object.create(null);
   for (const item of (tags.emotes ?? '').split('/')) {
     const colon = item.indexOf(':');
     if (colon > 0) nativeEmotes[item.slice(0, colon)] = item.slice(colon + 1).split(',');

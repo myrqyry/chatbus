@@ -25,7 +25,7 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
 const deepMerge = (base: Record<string, unknown>, patch: Record<string, unknown>): Record<string, unknown> => {
-  const result: Record<string, unknown> = { ...base };
+  const result: Record<string, unknown> = Object.assign(Object.create(null), base);
   for (const [key, value] of Object.entries(patch)) {
     const previous = result[key];
     result[key] = isRecord(previous) && isRecord(value) ? deepMerge(previous, value) : value;
@@ -47,7 +47,7 @@ export const replaceSevenTvChannelCandidates = (
 ];
 
 const emoteSetFromCandidates = (candidates: EmoteCandidate[]): EmoteSet => {
-  const result: EmoteSet = {};
+  const result: EmoteSet = Object.create(null);
   for (const candidate of candidates) result[candidate.code] = emoteFromCandidate(candidate);
   return result;
 };
@@ -74,7 +74,7 @@ const addCandidate = (
   added: string[],
   updated: string[],
 ) => {
-  const existing = next[candidate.code];
+  const existing = Object.hasOwn(next, candidate.code) ? next[candidate.code] : undefined;
   next[candidate.code] = emoteFromCandidate(candidate);
   (existing ? updated : added).push(candidate.code);
 };
@@ -97,7 +97,7 @@ const applyPulled = (next: EmoteSet, field: SevenTvChangeField, removed: string[
   if (field.key !== 'emotes') return;
   const oldValue = recordFrom(field.old_value);
   const code = codeFromRecord(oldValue) ?? (idFromRecord(oldValue) ? findCodeById(next, idFromRecord(oldValue)!) : undefined);
-  if (!code || !next[code]) return;
+  if (!code || !Object.hasOwn(next, code)) return;
   delete next[code];
   removed.push(code);
 };
@@ -116,13 +116,13 @@ const applyUpdated = (
   if (!value) return;
 
   const oldCode = codeFromRecord(oldValue) ?? (idFromRecord(oldValue) ? findCodeById(next, idFromRecord(oldValue)!) : undefined);
-  const existing = oldCode ? next[oldCode] : undefined;
+  const existing = oldCode && Object.hasOwn(next, oldCode) ? next[oldCode] : undefined;
   const existingRaw = recordFrom(existing?.raw) ?? {};
   const merged = deepMerge(deepMerge(existingRaw, oldValue ?? {}), value);
   const candidate = candidateFromRecord(merged, scope);
   if (!candidate) return;
 
-  if (oldCode && oldCode !== candidate.code && next[oldCode]) {
+  if (oldCode && oldCode !== candidate.code && Object.hasOwn(next, oldCode)) {
     delete next[oldCode];
     removed.push(oldCode);
   }
@@ -138,7 +138,7 @@ export function applySevenTvEmoteSetDispatch(
     return { emotes, changed: false, added: [], updated: [], removed: [] };
   }
 
-  const next: EmoteSet = { ...emotes };
+  const next: EmoteSet = Object.assign(Object.create(null), emotes);
   const added: string[] = [];
   const updated: string[] = [];
   const removed: string[] = [];

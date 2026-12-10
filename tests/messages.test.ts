@@ -99,3 +99,7 @@ describe('emote precedence', () => {
     expect(mergeCandidates([...candidates], { providerPriority: { ffz: 100 } }).Same.id).toBe('ffz');
   });
 });
+
+it('keeps ordinary text tokens that are not registered emotes as text',()=>{
+ expect(parseMessageFragments('constructor toString valueOf')).toEqual([{type:'text',text:'constructor toString valueOf'}]);
+});

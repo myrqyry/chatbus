@@ -51,7 +51,7 @@ export async function fetchTwitchCheermotes(
   if (!response.ok) throw await responseError(response);
 
   const body = await response.json() as { data?: TwitchCheermoteDefinition[] };
-  const result: TwitchCheermoteSet = {};
+  const result: TwitchCheermoteSet = Object.create(null);
   for (const definition of body.data ?? []) {
     if (!definition.prefix || !Array.isArray(definition.tiers)) continue;
     result[definition.prefix.toLowerCase()] = definition;
@@ -114,7 +114,8 @@ export function resolveTwitchCheermote(
   text?: string,
 ): Emote | undefined {
   if (!cheermotes || !prefix) return undefined;
-  const definition = cheermotes[prefix.toLowerCase()];
+  const key = prefix.toLowerCase();
+  const definition = Object.hasOwn(cheermotes, key) ? cheermotes[key] : undefined;
   if (!definition) return undefined;
   const tier = tierFor(definition, tierValue, bits);
   if (!tier) return undefined;

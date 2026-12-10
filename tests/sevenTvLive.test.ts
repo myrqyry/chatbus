@@ -106,6 +106,14 @@ describe('7TV emote semantics', () => {
     expect(result.emotes.NewName.url).toContain('/4x.webp');
   });
 
+  it('counts a previously absent emote name as an addition',()=>{
+    const result=applySevenTvEmoteSetDispatch({},{
+      type:'emote_set.update',body:{id:'set',pushed:[{key:'emotes',value:activeEmote({name:'constructor'})}]}
+    });
+    expect(result.added).toEqual(['constructor']);
+    expect(result.updated).toEqual([]);
+  });
+
   it('restores lower-priority provider candidates after a live 7TV removal', () => {
     const bttv = {
       id: 'bttv-1', code: 'Same', url: 'https://example.com/bttv.webp', zeroWidth: false,

@@ -342,3 +342,7 @@ describe('Twitch EventSub subscription state', () => {
     connection.close();
   });
 });
+
+it('returns no Cheermote for a name missing from the catalog',()=>{
+ expect(resolveTwitchCheermote({},'constructor',100,100)).toBeUndefined();
+});
