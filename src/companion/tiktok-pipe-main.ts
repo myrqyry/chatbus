@@ -1,6 +1,6 @@
 import {createTikTokPipe} from './tiktok-pipe';
 let owner:ReturnType<typeof createTikTokPipe>|undefined,stopping=false;
-function stop(){if(stopping)return;stopping=true;owner?.close();process.exitCode=0;process.stdin.pause();setTimeout(()=>process.exit(),500);}
+function stop(){if(stopping)return;stopping=true;owner?.close();process.exitCode=0;process.stdin.pause();setTimeout(()=>process.exit(),500).unref();}
 process.stdin.on('end',stop);process.stdin.on('error',stop);process.on('SIGTERM',stop);process.on('SIGINT',stop);
 process.stdout.on('error',stop);
 process.stdin.resume();

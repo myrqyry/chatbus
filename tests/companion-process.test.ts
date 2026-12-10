@@ -52,3 +52,9 @@ describe('managed companion process',()=>{
   finally{await manager.close();}
  });
 });
+
+it('settles a missing executable and permits clean manager shutdown',async()=>{
+ const manager=createManagedCompanion({entry:resolve('does-not-exist.mjs'),nodeExecutable:resolve('missing-node-executable'),startupMs:500});
+ try{await expect(manager.acquire()).rejects.toThrow();expect(manager.running()).toBe(false);}
+ finally{await manager.close();}
+});

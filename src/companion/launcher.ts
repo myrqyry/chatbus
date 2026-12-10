@@ -46,8 +46,14 @@ export function createManagedCompanion(options:{entry:string;nodeExecutable?:str
     settled=true;clearTimeout(timer);run.endpoint={origin:data.origin,token:data.token};accept(run.endpoint);
    }catch{finishError();void stop(run);}
   });
-  child.on('error',finishError);
-  child.once('close',()=>{finishError();run.endpoint=undefined;if(current===run)current=undefined;exit();});
+  let didExit=false;
+  const markExited=()=>{
+   if(didExit)return;didExit=true;finishError();run.endpoint=undefined;
+   if(current===run)current=undefined;
+   exit();
+  };
+  child.on('error',()=>{finishError();if(child.pid===undefined)markExited();});
+  child.once('close',markExited);
   return run;
  }
  return {
