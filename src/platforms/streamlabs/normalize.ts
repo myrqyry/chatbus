@@ -10,6 +10,12 @@ const identifier = (value: unknown): string | undefined =>
   str(value) ?? (typeof value === 'number' && Number.isSafeInteger(value)
     ? String(value) : undefined);
 
+const count = (value: unknown): number | undefined => {
+  const n = typeof value === 'number' ? value
+    : typeof value === 'string' && /^\d+$/.test(value) ? Number(value) : undefined;
+  return n !== undefined && Number.isSafeInteger(n) && n >= 0 ? n : undefined;
+};
+
 const accountPlatform = (account: unknown): ChatPlatform => {
   switch (account) {
     case 'twitch_account': return 'twitch';
@@ -59,12 +65,12 @@ export function normalizeStreamlabsPayload(
       return result;
     }
   }
-  if (!Array.isArray(decoded)) {
+  if (!Array.isArray(decoded) && !record(decoded)) {
     result.unknown.push({ reason: 'invalid-envelope', raw: decoded });
     return result;
   }
 
-  for (const raw of decoded) {
+  for (const raw of Array.isArray(decoded) ? decoded : [decoded]) {
     const envelope = record(raw);
     const type = str(envelope?.type);
     if (!envelope || !type) {
@@ -73,7 +79,7 @@ export function normalizeStreamlabsPayload(
     }
     const account = str(envelope.for);
     const platform = accountPlatform(account);
-    const auxiliaryKind: StreamlabsAuxiliaryEvent['kind'] | undefined = ({
+    const auxiliaryKinds: Record<string, StreamlabsAuxiliaryEvent['kind']> = {
       alertPlaying: 'alert-playing',
       'subscription-playing': 'alert-playing',
       streamlabels: 'streamlabels',
@@ -81,7 +87,8 @@ export function normalizeStreamlabsPayload(
       muteVolume: 'volume',
       rollEndCredits: 'credits',
       donationDelete: 'donation-delete',
-    } as Record<string, StreamlabsAuxiliaryEvent['kind']>)[type];
+    };
+    const auxiliaryKind = Object.hasOwn(auxiliaryKinds, type) ? auxiliaryKinds[type] : undefined;
     if (auxiliaryKind) {
       result.auxiliary.push({
         kind: auxiliaryKind, type, account, timestamp: fallbackTime, data: envelope.message, raw,
@@ -89,7 +96,7 @@ export function normalizeStreamlabsPayload(
       continue;
     }
 
-    const mappedType: ChatEventType | undefined = ({
+    const mappedTypes: Record<string, ChatEventType> = {
       donation: 'donation',
       bits: 'cheer',
       raid: 'raid',
@@ -97,7 +104,8 @@ export function normalizeStreamlabsPayload(
       subscription: 'subscription',
       subMysteryGift: 'gift-subscription',
       superchat: 'donation',
-    } as Record<string, ChatEventType>)[type];
+    };
+    const mappedType = Object.hasOwn(mappedTypes, type) ? mappedTypes[type] : undefined;
     if (!mappedType) {
       result.unknown.push({ reason: 'unsupported-type', raw });
       continue;
@@ -143,7 +151,7 @@ export function normalizeStreamlabsPayload(
           currency: message.currency,
           formattedAmount: message.formatted_amount ?? message.displayString,
           text: message.message ?? message.comment,
-          bits: type === 'bits' ? message.amount : undefined,
+          bits: type === 'bits' ? count(message.amount) : undefined,
           months: message.months,
           giftType: message.sub_type,
           recipients: message.gifts,

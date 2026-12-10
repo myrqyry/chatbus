@@ -104,3 +104,9 @@ describe('Streamlabs payload normalization', () => {
     });
   });
 });
+
+it('accepts a single envelope and keeps Bits counts numeric without changing the raw amount',()=>{
+ const result=normalizeStreamlabsPayload({type:'bits',for:'twitch_account',event_id:'fixture',message:[{name:'viewer',amount:'250'}]});
+ expect(result.unknown).toEqual([]);
+ expect(result.events[0]).toMatchObject({type:'cheer',data:{amount:'250',bits:250}});
+});

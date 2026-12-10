@@ -75,7 +75,7 @@ describe('WebSocket-only Streamlabs Socket.IO v2 transport', () => {
     expect(states).toEqual(['connecting', 'connected']);
     ws.frame(follow('a'));
     ws.frame(follow('a'));
-    ws.frame(follow('b'));
+    ws.frame('42'+JSON.stringify(['event',{type:'follow',for:'twitch_account',message:[{name:'viewer',_id:'b'}]}]));
     expect(events).toHaveBeenCalledTimes(2);
     expect(events.mock.calls[0][0].id).toBe('streamlabs:twitch_account:follow:a');
     conn.close();
@@ -178,7 +178,8 @@ describe('WebSocket-only Streamlabs Socket.IO v2 transport', () => {
     sockets[0].frame('42["event",oops]');
     expect(onEvent).not.toHaveBeenCalled();
     expect(onAuxiliary).toHaveBeenCalledTimes(1);
-    expect(onUnknown).toHaveBeenCalledTimes(2);
+    sockets[0].frame('43[]');
+    expect(onUnknown).toHaveBeenCalledTimes(3);
     conn.close();
   });
 

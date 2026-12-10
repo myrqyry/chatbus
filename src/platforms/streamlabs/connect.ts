@@ -229,7 +229,11 @@ export function connectStreamlabs(options: StreamlabsConnectOptions): Streamlabs
         failSocket(ws, 'Streamlabs Socket.IO namespace disconnected');
         return;
       }
-      if (!frame.startsWith('42') || current !== 'connected') return;
+      if (!frame.startsWith('42')) {
+        if (frame !== '3') options.onUnknown?.({ reason: 'unsupported-type', raw: frame });
+        return;
+      }
+      if (current !== 'connected') return;
       let packet: unknown;
       try { packet = JSON.parse(frame.slice(2)); }
       catch {
