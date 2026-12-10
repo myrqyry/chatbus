@@ -213,6 +213,24 @@ describe('Anonymous Twitch IRC connector lifecycle', () => {
     expect(socket.sent.some((line) => line.startsWith('PRIVMSG'))).toBe(false);
   });
 
+  it('probes idle ready sockets and reconnects only when the probe is unanswered', async () => {
+    start();
+    const socket = FakeWebSocket.sockets[0]!;
+    socket.open();
+    socket.receive(connected);
+    await vi.advanceTimersByTimeAsync(240000);
+    expect(socket.sent.at(-1)).toBe('PING :chatbus\r\n');
+    socket.receive(':tmi.twitch.tv PONG tmi.twitch.tv :chatbus\r\n');
+    await vi.advanceTimersByTimeAsync(15000);
+    expect(socket.closeCount).toBe(0);
+    await vi.advanceTimersByTimeAsync(225000);
+    expect(socket.sent.at(-1)).toBe('PING :chatbus\r\n');
+    await vi.advanceTimersByTimeAsync(15000);
+    expect(socket.closeCount).toBe(1);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(FakeWebSocket.sockets).toHaveLength(2);
+  });
+
   it('handles PING/PONG and IRC data split across WebSocket frames and multiple commands', () => {
     start();
     const socket = FakeWebSocket.sockets[0]!;
