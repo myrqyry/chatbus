@@ -177,6 +177,7 @@ export class SevenTvEntitlementStore {
       ...candidate,
       scope: 'user' as const,
     }));
+    if (this.signal?.aborted || !this.hasEmoteSetReference(emoteSetId)) return [];
     this.personalSets.set(emoteSetId, candidates);
     return [...candidates];
   }
@@ -248,7 +249,7 @@ export class SevenTvEntitlementStore {
     await Promise.all(setsToLoad.map(async (emoteSetId) => {
       try {
         await this.refreshEmoteSet(emoteSetId);
-        loadedEmoteSetIds.push(emoteSetId);
+        if (this.personalSets.has(emoteSetId)) loadedEmoteSetIds.push(emoteSetId);
       } catch (error) {
         loadErrors.push({
           emoteSetId,

@@ -251,3 +251,13 @@ describe('event serialization validation', () => {
     }))).toThrow(TypeError);
   });
 });
+
+it('does not retain a personal set after its last entitlement is revoked during loading',async()=>{
+ let finish!:(value:EmoteCandidate[])=>void;
+ const store=new SevenTvEntitlementStore({platform:'twitch',loadEmoteSet:()=>new Promise(resolve=>{finish=resolve;})});
+ const grant=store.applyDispatch(entitlementDispatch('entitlement.create'));
+ await store.applyDispatch(entitlementDispatch('entitlement.delete'));
+ finish([sevenTvCandidateFromActiveEmote(activeEmote('Personal'),'user')!]);
+ await grant;
+ expect(store.emoteSetCandidates('personal-set')).toEqual([]);
+});

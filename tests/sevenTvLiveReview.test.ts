@@ -157,3 +157,34 @@ describe('7TV live snapshot safety', () => {
     connection.close();
   });
 });
+
+it('invalidates v4 paints on a cosmetic update and cancels pending refreshes on close',async()=>{
+ const {fetchSevenTvPaintV4Detailed,clearSevenTvPaintV4Cache}=await import('../src/identity/sevenTvV4');
+ clearSevenTvPaintV4Cache();
+ let lookups=0,paintLookups=0,refreshSignal:AbortSignal|null|undefined;
+ vi.stubGlobal('WebSocket',MockWebSocket);
+ MockWebSocket.instances=[];
+ vi.stubGlobal('fetch',vi.fn(async(input:RequestInfo|URL,init?:RequestInit)=>{
+  const url=String(input);
+  if(url.includes('/v4/gql')){paintLookups++;return Response.json({data:{users:{userByConnection:null}}});}
+  if(url.includes('/users/twitch/123')){
+   if(++lookups===1)return Response.json({user:{id:'seven-user'},emote_set:{id:'set-1',emotes:[]}});
+   refreshSignal=init?.signal;
+   return new Promise<Response>((_,reject)=>init?.signal?.addEventListener('abort',()=>reject(new DOMException('Aborted','AbortError')),{once:true}));
+  }
+  if(url.includes('/emote-sets/set-1'))return Response.json({emotes:[]});
+  throw Error('unexpected request');
+ }));
+ const conn=await connectSevenTvLive({platform:'twitch',platformUserId:'123'});
+ try{
+  await fetchSevenTvPaintV4Detailed('123');await fetchSevenTvPaintV4Detailed('123');
+  expect(paintLookups).toBe(1);
+  const ws=MockWebSocket.instances[0]!;
+  ws.emitOpen();ws.emitMessage({op:1,d:{heartbeat_interval:25000,session_id:'fixture'}});
+  ws.emitMessage({op:0,d:{type:'cosmetic.update',body:{id:'paint'}}});
+  await fetchSevenTvPaintV4Detailed('123');expect(paintLookups).toBe(2);
+  ws.emitMessage({op:0,d:{type:'user.update',body:{id:'seven-user',updated:[{key:'connections',type:'update',old_value:[{key:'emote_set_id',value:'set-1'}],value:[{key:'emote_set_id',value:'set-2'}]}]}}});
+  await vi.waitFor(()=>expect(refreshSignal).toBeDefined());
+  conn.close();expect(refreshSignal?.aborted).toBe(true);
+ }finally{conn.close();clearSevenTvPaintV4Cache();vi.unstubAllGlobals();}
+});

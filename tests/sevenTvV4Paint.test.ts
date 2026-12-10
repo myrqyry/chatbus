@@ -80,3 +80,33 @@ describe('7TV v4 layered paint from shared Chatbus substrate', () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 });
+it('keeps independent consumers alive when another consumer cancels',async()=>{
+ const a=new AbortController(),b=new AbortController();
+ let finish!:(r:Response)=>void, networkSignal:AbortSignal|null|undefined;
+ const transport=vi.fn((_url:string,init?:RequestInit)=>new Promise<Response>(resolve=>{finish=resolve;networkSignal=init?.signal;}));
+ vi.stubGlobal('fetch',transport);
+ try{
+  const first=fetchSevenTvPaintV4Detailed('shared',{signal:a.signal});
+  const second=fetchSevenTvPaintV4Detailed('shared',{signal:b.signal});
+  a.abort();
+  expect(await first).toMatchObject({ok:false,value:null});
+  expect(networkSignal?.aborted).toBe(false);
+  finish(Response.json(painted));
+  expect(await second).toMatchObject({ok:true,value:{id:'paint-1'}});
+  expect(transport).toHaveBeenCalledOnce();
+ }finally{vi.unstubAllGlobals();}
+});
+
+it('cancels the underlying paint lookup only after its final consumer leaves',async()=>{
+ const a=new AbortController(),b=new AbortController();
+ let signal:AbortSignal|null|undefined;
+ vi.stubGlobal('fetch',vi.fn((_url:string,init?:RequestInit)=>new Promise<Response>((_,reject)=>{
+  signal=init?.signal;signal?.addEventListener('abort',()=>reject(new DOMException('Aborted','AbortError')),{once:true});
+ })));
+ try{
+  const first=fetchSevenTvPaintV4Detailed('all-cancel',{signal:a.signal});
+  const second=fetchSevenTvPaintV4Detailed('all-cancel',{signal:b.signal});
+  b.abort();expect(await second).toMatchObject({ok:false});expect(signal?.aborted).toBe(false);
+  a.abort();expect(await first).toMatchObject({ok:false});expect(signal?.aborted).toBe(true);
+ }finally{vi.unstubAllGlobals();}
+});

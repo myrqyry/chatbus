@@ -50,7 +50,9 @@ const QUERY = [
 ].join(' ');
 
 const cache = new Map<string, { expiresAt: number; value: NamePaint | null }>();
-const inFlight = new Map<string, Promise<EnrichmentResult<NamePaint>>>();
+type PaintFlight = { controller: AbortController; promise: Promise<EnrichmentResult<NamePaint>>; users: number; settled: boolean };
+const inFlight = new Map<string, PaintFlight>();
+const canceled = (): EnrichmentResult<NamePaint> => ({ value: null, ok: false, error: 'The operation was aborted.' });
 
 /** 7TV v4 colors use RGBA hex; Chatbus names paint colors as ARGB integers. */
 const colorArgb = (color: Color | undefined): number | null => {
@@ -148,32 +150,54 @@ export function clearSevenTvPaintV4Cache(twitchUserId?: string): void {
 export function fetchSevenTvPaintV4Detailed(
   twitchUserId: string, options: IdentityFetchOptions = {},
 ): Promise<EnrichmentResult<NamePaint>> {
+  if (options.signal?.aborted) return Promise.resolve(canceled());
   const cached = cache.get(twitchUserId);
   if (!options.bypassCache && cached && cached.expiresAt > Date.now()) {
     return Promise.resolve({ value: cached.value, ok: true });
   }
-  if (!options.bypassCache) {
-    const current = inFlight.get(twitchUserId);
-    if (current) return current;
+  let flight = options.bypassCache ? undefined : inFlight.get(twitchUserId);
+  if (!flight) {
+    const controller = new AbortController();
+    const promise = (async (): Promise<EnrichmentResult<NamePaint>> => {
+      try {
+        const response = await fetchJson<PaintResponse>(V4_GQL, {
+          method: 'POST', signal: controller.signal, headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ operationName: 'ChatbusSevenTvPaint',
+            query: QUERY, variables: { platformId: twitchUserId } }),
+        });
+        return parseResponse(response);
+      } catch (error) {
+        return { value: null, ok: false, error: error instanceof Error ? error.message : '7TV v4 request failed' };
+      }
+    })();
+    const entry: PaintFlight = { controller, promise, users: 0, settled: false };
+    flight = entry;
+    inFlight.set(twitchUserId, entry);
+    void promise.then(result => {
+      entry.settled = true;
+      if (inFlight.get(twitchUserId) !== entry) return;
+      inFlight.delete(twitchUserId);
+      const ttl = options.cacheTtlMs ?? DEFAULT_TTL_MS;
+      if (result.ok && !controller.signal.aborted && ttl > 0) cache.set(twitchUserId, { expiresAt: Date.now() + ttl, value: result.value });
+    });
   }
-  const promise = (async (): Promise<EnrichmentResult<NamePaint>> => {
-    try {
-      const response = await fetchJson<PaintResponse>(V4_GQL, {
-        method: 'POST', signal: options.signal, headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ operationName: 'ChatbusSevenTvPaint',
-          query: QUERY, variables: { platformId: twitchUserId } }),
-      });
-      return parseResponse(response);
-    } catch (error) {
-      return { value: null, ok: false, error: error instanceof Error ? error.message : '7TV v4 request failed' };
-    }
-  })();
-  inFlight.set(twitchUserId, promise);
-  void promise.then(result => {
-    if (inFlight.get(twitchUserId) !== promise) return;
-    inFlight.delete(twitchUserId);
-    const ttl = options.cacheTtlMs ?? DEFAULT_TTL_MS;
-    if (result.ok && ttl > 0) cache.set(twitchUserId, { expiresAt: Date.now() + ttl, value: result.value });
+  const entry = flight;
+  entry.users++;
+  return new Promise(resolve => {
+    let done = false;
+    const finish = (result: EnrichmentResult<NamePaint>) => {
+      if (done) return;
+      done = true;
+      options.signal?.removeEventListener('abort', abort);
+      if (--entry.users === 0 && !entry.settled) {
+        if (inFlight.get(twitchUserId) === entry) inFlight.delete(twitchUserId);
+        entry.controller.abort();
+      }
+      resolve(result);
+    };
+    const abort = () => finish(canceled());
+    options.signal?.addEventListener('abort', abort, { once: true });
+    void entry.promise.then(finish);
+    if (options.signal?.aborted) abort();
   });
-  return promise;
 }

@@ -5,6 +5,7 @@ import {
   type SevenTvActiveEmote,
 } from '../emotes/sevenTv';
 import { clearSevenTvUserCosmeticsCache } from '../identity/sevenTv';
+import { clearSevenTvPaintV4Cache } from '../identity/sevenTvV4';
 import { clearCachedEmotes } from '../emotes/cache';
 import {
   SevenTvEntitlementStore,
@@ -202,13 +203,14 @@ export async function connectSevenTvLive(
     throw error;
   }
 
+  const controller = new AbortController();
   let stopped = false;
   let sevenTvUserId = initial.sevenTvUserId;
   let emoteSetId = initial.emoteSetId;
   let currentCandidates = [...initial.candidates];
   let currentEmotes = emoteSetFromCandidates(currentCandidates);
   let refreshGeneration = 0;
-  const entitlementStore = new SevenTvEntitlementStore({ platform: options.platform, signal: options.signal });
+  const entitlementStore = new SevenTvEntitlementStore({ platform: options.platform, signal: controller.signal });
   const personalSetSubscriptions = new Set<string>();
   const personalSetQueues = new Map<string, Promise<void>>();
 
@@ -263,6 +265,7 @@ export async function connectSevenTvLive(
 
       if (dispatch.type.startsWith('entitlement.')) {
         clearSevenTvUserCosmeticsCache();
+        clearSevenTvPaintV4Cache();
         options.onCosmeticsInvalidated?.(dispatch);
         void handleEntitlementDispatch(dispatch);
         return;
@@ -270,6 +273,7 @@ export async function connectSevenTvLive(
 
       if (dispatch.type.startsWith('cosmetic.')) {
         clearSevenTvUserCosmeticsCache();
+        clearSevenTvPaintV4Cache();
         options.onCosmeticsInvalidated?.(dispatch);
       }
     },
@@ -350,7 +354,7 @@ export async function connectSevenTvLive(
   const refreshSnapshot = async (dispatch?: SevenTvDispatch) => {
     const generation = ++refreshGeneration;
     try {
-      const refreshed = await fetchSevenTvChannelSnapshot(options.platform, platformUserId, { signal: options.signal });
+      const refreshed = await fetchSevenTvChannelSnapshot(options.platform, platformUserId, { signal: controller.signal });
       if (stopped || generation !== refreshGeneration) return;
       if (!refreshed.status.ok) {
         options.onError?.(new Error(refreshed.status.error ?? '7TV channel refresh failed'));
@@ -406,6 +410,7 @@ export async function connectSevenTvLive(
     close: () => {
       if (stopped) return;
       stopped = true;
+      controller.abort();
       refreshGeneration += 1;
       personalSetQueues.clear();
       options.signal?.removeEventListener('abort', onAbort);
@@ -413,5 +418,6 @@ export async function connectSevenTvLive(
     },
   };
   options.signal?.addEventListener('abort', onAbort, { once: true });
+  if (options.signal?.aborted) { connection.close(); throw new DOMException('The operation was aborted.', 'AbortError'); }
   return connection;
 }
