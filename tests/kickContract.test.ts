@@ -67,3 +67,10 @@ describe('Kick official contract gaps',()=>{
  });
 
 });
+
+it('releases a rejected public-key HTTP response',async()=>{
+ const cancel=vi.fn();
+ const fetcher=vi.fn(async()=>new Response(new ReadableStream({cancel}),{status:503}));
+ await expect(fetchKickWebhookPublicKey(fetcher)).rejects.toMatchObject({status:503});
+ expect(cancel).toHaveBeenCalledOnce();
+});

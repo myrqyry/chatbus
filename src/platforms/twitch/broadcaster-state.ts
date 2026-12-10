@@ -35,7 +35,7 @@ export async function fetchTwitchBroadcasterState(auth:TwitchAuth,channel:Twitch
   if(endpoint.latest)url.searchParams.set('first','1');
   const init={headers:{'Client-Id':auth.clientId,Authorization:'Bearer '+auth.accessToken},signal:options.signal,credentials:'omit' as const,redirect:'error' as const};
   try{
-   const body=options.fetcher?await (async()=>{const res=await options.fetcher!(url.toString(),init);if(!res.ok)throw Error('Unavailable');return res.json();})():await fetchJson<{data?:unknown}>(url.toString(),init,5000,0);
+   const body=await fetchJson<{data?:unknown}>(url.toString(),init,5000,0,options.fetcher);
    if(options.signal?.aborted)return [];
    if(!Array.isArray(body?.data))throw Error('Malformed state response');
    const result:ChatEvent[]=[];

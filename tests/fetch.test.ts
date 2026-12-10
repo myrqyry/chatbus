@@ -117,3 +117,32 @@ describe('transport isolation', () => {
     expect(cancel).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('JSON response lifetime',()=>{
+ afterEach(()=>{vi.useRealTimers();vi.unstubAllGlobals();});
+ it('cancels terminal HTTP error bodies',async()=>{
+  const cancel=vi.fn(),transport=vi.fn(async()=>new Response(new ReadableStream({cancel}),{status:404}));
+  await expect(fetchJson('https://example.test/data',{},100,0,transport)).rejects.toMatchObject({status:404});
+  expect(cancel).toHaveBeenCalledOnce();
+ });
+ it('bounds body reads using the same request deadline',async()=>{
+  vi.useFakeTimers();
+  const cancel=vi.fn(),transport=vi.fn(async()=>new Response(new ReadableStream({cancel})));
+  const settled=vi.fn();
+  const result=fetchJson('https://example.test/data',{},50,0,transport).then(settled,settled);
+  await vi.advanceTimersByTimeAsync(50);
+  expect(settled).toHaveBeenCalledWith(expect.objectContaining({name:'AbortError'}));
+  await result;
+  expect(cancel).toHaveBeenCalledOnce();
+ });
+ it('honors cancellation while consuming the response',async()=>{
+  const cancel=vi.fn(),controller=new AbortController(),settled=vi.fn();
+  const transport=vi.fn(async()=>new Response(new ReadableStream({cancel})));
+  const result=fetchJson('https://example.test/data',{signal:controller.signal},1000,0,transport).then(settled,settled);
+  await Promise.resolve();await Promise.resolve();
+  controller.abort();
+  await vi.waitFor(()=>expect(settled).toHaveBeenCalledWith(expect.objectContaining({name:'AbortError'})));
+  await result;
+  expect(cancel).toHaveBeenCalledOnce();
+ });
+});

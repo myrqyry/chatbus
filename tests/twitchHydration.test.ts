@@ -51,3 +51,17 @@ it('hydrates only owned custom Power-up definitions using bits:read, never redem
  ]);
  expect(signals.every(s=>s.event.type==='reward-catalog'&&s.source.origin==='replay'&&!s.measurements)).toBe(true);
 });
+
+it('applies the shared request timeout to injected hydration transports',async()=>{
+ vi.useFakeTimers();
+ try{
+  const unavailable=vi.fn();
+  const fetcher=vi.fn((_input:RequestInfo|URL,init?:RequestInit)=>new Promise<Response>((_resolve,reject)=>{
+   init?.signal?.addEventListener('abort',()=>reject(new DOMException('Aborted','AbortError')),{once:true});
+  }));
+  const result=fetchTwitchBroadcasterState({...auth,scopes:['channel:read:goals']},{id:'1',login:'garden'},{fetcher,onUnavailable:unavailable});
+  await vi.advanceTimersByTimeAsync(5000);
+  expect(unavailable).toHaveBeenCalledWith('goal');
+  expect(await result).toEqual([]);
+ }finally{vi.useRealTimers();}
+});

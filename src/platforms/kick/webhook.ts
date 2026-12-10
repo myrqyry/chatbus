@@ -17,18 +17,22 @@ export type KickWebhookOptions = {
 export type KickWebhookResult='accepted'|'duplicate'|'invalid'|'unavailable';
 export async function fetchKickWebhookPublicKey(fetcher:typeof fetch=fetch):Promise<string>{
  const url='https://api.kick.com/public/v1/public-key';
- const response=await fetcher(url,{signal:AbortSignal.timeout(5000),redirect:'error'});
- if(!response.ok)throw new HttpError(response.status,url);
+ const signal=AbortSignal.timeout(5000);
+ const response=await fetcher(url,{signal,redirect:'error'});
+ if(!response.ok){void response.body?.cancel().catch(()=>{});throw new HttpError(response.status,url);}
  const reader=response.body?.getReader();
  if(!reader)throw Error('Kick public key unavailable');
  const chunks:Uint8Array[]=[];let size=0;
+ const cancel=()=>{void reader.cancel().catch(()=>{});};
+ signal.addEventListener('abort',cancel,{once:true});
  try{
   while(true){
-   const {done,value}=await reader.read();if(done)break;
-   size+=value.byteLength;if(size>16384){await reader.cancel();throw Error('Kick public key response too large');}
+   signal.throwIfAborted();
+   const {done,value}=await reader.read();signal.throwIfAborted();if(done)break;
+   size+=value.byteLength;if(size>16384)throw Error('Kick public key response too large');
    chunks.push(value);
   }
- }finally{reader.releaseLock();}
+ }finally{signal.removeEventListener('abort',cancel);cancel();reader.releaseLock();}
  const body=Buffer.concat(chunks).toString('utf8').trim();
  let key:unknown=body;
  if(body.startsWith('{'))key=JSON.parse(body)?.data?.public_key;
