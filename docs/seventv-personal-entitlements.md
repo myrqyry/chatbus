@@ -36,7 +36,7 @@ The standalone `SevenTvEntitlementStore` can be used without opening a socket wh
 
 ## Grant/revoke reconciliation
 
-`SevenTvEntitlementStore.applyDispatches()` applies a batch to final state before loading or unloading emote sets. A revoke followed by an identical re-grant in the same batch therefore produces no false removal/reload transition.
+`SevenTvEntitlementStore.applyDispatches()` applies a batch to final state before loading or unloading emote sets. A revoke followed by an identical re-grant in the same batch therefore produces no false removal/reload transition. If the final reference to a personal set is revoked while its snapshot is loading, the completed load is not retained. Closing the live connection cancels its outstanding snapshot requests.
 
 ## 7TV active-emote override flags
 

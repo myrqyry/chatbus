@@ -22,7 +22,7 @@ last known valid cadence. Long delays remain abortable without timer overflow.
 Terminal chat errors such as `liveChatEnded`,
 `liveChatDisabled`, and `liveChatNotFound` stop instead of reconnecting forever;
 `liveChatEnded` also emits a structured chat-ended event. `AbortSignal` and
-`connection.close()` stop polling.
+`connection.close()` stop polling and emit a single disconnected transition.
 
 The first list response can contain recent history. `emitInitialHistory: false`
 advances the continuation token and remembers those event identities without

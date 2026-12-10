@@ -51,8 +51,10 @@ connection.close();
   Twitch-origin follows remain `platform: 'twitch'`; Streamlabs donations
   without a known original platform remain `platform: 'custom'`.
   Each normalized event retains `data.source: 'streamlabs'` and upstream IDs.
-- Streamlabs batches envelopes, each of which may contain several independent
-  `message` entries. Each gets its own ID and normalized event.
+- Streamlabs accepts a single envelope or a batch of envelopes, each of which
+  may contain several independent `message` entries. Each gets its own ID and
+  normalized event. Integer Bits counts supplied as strings are normalized to
+  numbers while the original amount is retained.
 - Monetary values stay in their supplied units/strings; YouTube `superchat`
   values must not be assumed to be dollar decimal amounts.
 - Streamlabs alert playback, Streamlabels, volume and credits events are sent

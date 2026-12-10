@@ -86,12 +86,13 @@ await bus.connect({
   options: { videoId: youtubeVideoId, apiKey: youtubeApiKey },
 });
 
-// Later: closes every managed connection.
+// Later: closes active connections and cancels pending connection setup.
 bus.close();
 ```
 
-Duplicate IDs are rejected rather than silently replacing a live connection.
-Transport-specific connectors still own their own reconnect behavior.
+Duplicate IDs are rejected rather than silently replacing a live or pending connection.
+The bus remains reusable after `close()`. Transport-specific connectors still own
+their own reconnect behavior.
 
 ### Public YouTube chat without credentials (Node only)
 
@@ -225,7 +226,8 @@ live7tv.close();
 The live connection accepts Twitch or Kick platform user IDs, tracks active
 emote-set reassignment through `user.update`, invalidates cached 7TV cosmetics
 when relevant events arrive, and replays desired subscriptions after each fresh
-HELLO rather than pretending EventAPI session resume is supported.
+HELLO rather than pretending EventAPI session resume is supported. Closing the
+connection cancels pending channel refreshes and personal-emote fetches.
 
 7TV has two different zero-width signals. Only the active-emote flag in the
 current emote set means that the emote is actually configured as zero-width.
@@ -575,8 +577,12 @@ The Node relay bounds each client's outbound backlog (default 1 MiB,
 configurable with `attachChatbusRelayServer({ ...options, maxBufferedBytes })`).
 Before sending any packet, it checks the WebSocket's buffered byte count plus
 the next serialized packet's UTF-8 byte length. Exceeding the budget terminates
-only that socket and releases its provider connection, including late-resolving
-handles. Ordered chat packets are never selectively discarded or coalesced.
+only that socket, cancels pending provider setup and releases its provider
+connection, including late-resolving handles. Ordered chat packets are never
+selectively discarded or coalesced. Relay protocol version 1 is supported;
+legacy connect commands without a version remain compatible. Explicitly
+unsupported versions are rejected, and malformed server packets are reported
+to the client error callback rather than delivered as chat events.
 An overloaded consumer observes a disconnect; any replay or reconnect policy
 remains the host application's responsibility. This is an outbound admission
 budget, not a total process-memory or network-delivery guarantee.

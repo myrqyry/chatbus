@@ -39,8 +39,11 @@ Both share a renderer-neutral NamePaint contract.
 
 Successful no-paint responses are cached for five minutes, while HTTP
 failures, GraphQL errors and missing active inventory paint are reported
-as failures and not negative-cached. Concurrent lookups coalesce.
-Use clearSevenTvPaintV4Cache on cosmetic invalidation.
+as failures and not negative-cached. Concurrent lookups coalesce; each
+caller can cancel its own result without canceling other consumers. The
+underlying request is canceled when its last consumer leaves. The live 7TV
+connector invalidates both v3 cosmetics and v4 paint caches on cosmetic and
+entitlement dispatches. Standalone consumers can use clearSevenTvPaintV4Cache.
 
 The current v4 GraphQL query was accepted by the live endpoint on
 October 23, 2026. Its sampled public identity had no paint; layered fixtures
