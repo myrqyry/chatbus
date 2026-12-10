@@ -1,5 +1,5 @@
 import {describe,it,expect} from 'vitest';
-import {parseRelayCommand,RELAY_PROTOCOL_VERSION} from '../src/relay/protocol';
+import {parseRelayCommand,parseRelayServerPacket,RELAY_PROTOCOL_VERSION} from '../src/relay/protocol';
 
 describe('Chatbus relay protocol',()=>{
   it('accepts one bounded provider target connection request',()=>{
@@ -24,4 +24,15 @@ describe('Chatbus relay protocol',()=>{
     });
   });
 
+});
+
+it('rejects explicitly unsupported protocol versions',()=>{
+ expect(()=>parseRelayCommand(JSON.stringify({type:'connect',protocol:2,platform:'kick',target:'fixture'}))).toThrow(/protocol/i);
+});
+
+it('accepts typed server packets and reports missing or invalid fields',()=>{
+ expect(parseRelayServerPacket(JSON.stringify({type:'ready',protocol:1}))).toEqual({type:'ready',protocol:1});
+ expect(()=>parseRelayServerPacket(JSON.stringify({type:'state',state:'unknown'}))).toThrow();
+ expect(()=>parseRelayServerPacket(JSON.stringify({type:'event',event:{type:'message'}}))).toThrow();
+ expect(()=>parseRelayServerPacket('null')).toThrow();
 });

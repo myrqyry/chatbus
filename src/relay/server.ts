@@ -71,12 +71,14 @@ export function attachChatbusRelayServer(options: ChatbusRelayServerOptions): Ch
   let stopped = false;
 
   wss.on('connection', ws => {
+    const controller = new AbortController();
     let connection: RelayConnection | undefined;
     let connecting = false;
     let closed = false;
     const dispose = () => {
       if (closed) return;
       closed = true;
+      controller.abort();
       sessions.delete(ws);
       const handle = connection;
       connection = undefined;
@@ -103,7 +105,9 @@ export function attachChatbusRelayServer(options: ChatbusRelayServerOptions): Ch
         const command = parseRelayCommand(String(raw));
         const spec = await options.resolveConnection({ platform: command.platform, target: command.target });
         if (!isCurrent()) return;
-        const handle = await connector(spec, {
+        const signal = spec.options.signal ? AbortSignal.any([spec.options.signal, controller.signal]) : controller.signal;
+        const scopedSpec = { ...spec, options: { ...spec.options, signal } } as ChatBusConnectionSpec;
+        const handle = await connector(scopedSpec, {
           onEvent: event => emit({ type: 'event', event }),
           onStateChange: state => emit({ type: 'state', state }),
           onError: error => emit({ type: 'error', message: error.message }),

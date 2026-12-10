@@ -1,6 +1,7 @@
 import type { ChatConnectionState, ChatEvent } from '../types/chat';
 import {
   RELAY_PROTOCOL_VERSION,
+  parseRelayServerPacket,
   type RelayPlatform,
   type RelayServerPacket,
 } from './protocol';
@@ -35,7 +36,12 @@ export async function connectChatbusRelay(options: ChatbusRelayClientOptions): P
   const WebSocketCtor = options.WebSocketImpl ?? WebSocket;
   const ws = new WebSocketCtor(socketUrl(options.endpoint ?? '/api/chatbus/live', options.baseUrl));
   let closed = false;
-  let sawDisconnected = false;
+  let lastState: ChatConnectionState | undefined;
+  const report = (state: ChatConnectionState) => {
+    if (lastState === state) return;
+    lastState = state;
+    options.onStateChange?.(state);
+  };
   const fail = (message: string) => { if (!closed) options.onError?.(new Error(message)); };
   let rejectHandshake: ((error: Error) => void) | undefined;
 
@@ -44,24 +50,23 @@ export async function connectChatbusRelay(options: ChatbusRelayClientOptions): P
     closed = true;
     options.signal?.removeEventListener('abort', close);
     rejectHandshake?.(abortError());
-    ws.close();
+    try { ws.close(); } finally { report('disconnected'); }
   };
   options.signal?.addEventListener('abort', close, { once: true });
 
   ws.addEventListener('message', (message) => {
     if (closed) return;
     let packet: RelayServerPacket;
-    try { packet = JSON.parse(String(message.data)) as RelayServerPacket; }
-    catch { fail('Malformed Chatbus relay packet'); return; }
+    try { packet = parseRelayServerPacket(String(message.data)); }
+    catch (error) { fail(error instanceof Error && error.message === 'Unsupported relay protocol version' ? error.message : 'Malformed Chatbus relay packet'); return; }
     if (packet.type === 'state') {
-      sawDisconnected ||= packet.state === 'disconnected';
-      options.onStateChange?.(packet.state);
+      report(packet.state);
     } else if (packet.type === 'event') options.onEvent(packet.event);
     else if (packet.type === 'error') fail(packet.message);
   });
   ws.addEventListener('error', () => fail('Chatbus relay WebSocket error'));
   ws.addEventListener('close', () => {
-    if (!closed && !sawDisconnected) options.onStateChange?.('disconnected');
+    if (!closed) report('disconnected');
     closed = true;
     options.signal?.removeEventListener('abort', close);
     rejectHandshake?.(new Error('Chatbus relay closed before opening'));

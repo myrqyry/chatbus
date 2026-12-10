@@ -26,7 +26,7 @@ describe('Chatbus relay server',()=>{
     let eventSink:((event:any)=>void)|undefined;let stateSink:((state:any)=>void)|undefined;
     const resolved:ChatBusConnectionSpec={platform:'kick',options:{channel:'nickwhite'}};
     const connect=vi.fn(async(spec:ChatBusConnectionSpec,callbacks:{onEvent:(event:any)=>void;onStateChange:(state:any)=>void})=>{
-      expect(spec).toBe(resolved);eventSink=callbacks.onEvent;stateSink=callbacks.onStateChange;return {close:vi.fn()};
+      expect(spec).toMatchObject(resolved);expect(spec.options.signal).toBeInstanceOf(AbortSignal);eventSink=callbacks.onEvent;stateSink=callbacks.onStateChange;return {close:vi.fn()};
     });
     const server=createServer();servers.push(server);const port=await listen(server);
     const relay=attachChatbusRelayServer({server,path:'/api/chatbus/live',resolveConnection:async request=>{
@@ -200,7 +200,8 @@ describe('Chatbus relay server',()=>{
   it('releases a provider handle that resolves after the relay client disconnects',async()=>{
     let finish!: (handle:{close:()=>void})=>void;
     const close=vi.fn();
-    const connect=vi.fn(()=>new Promise<{close:()=>void}>(resolve=>{finish=resolve;}));
+    let signal:AbortSignal|undefined;
+    const connect=vi.fn((spec:ChatBusConnectionSpec)=>{signal=spec.options.signal;return new Promise<{close:()=>void}>(resolve=>{finish=resolve;});});
     const server=createServer();servers.push(server);const port=await listen(server);
     const relay=attachChatbusRelayServer({server,resolveConnection:()=>({platform:'kick',options:{channel:'x'}}),connect});
     const ws=new WebSocket(`ws://127.0.0.1:${port}/api/chatbus/live`,{headers:{Origin:`http://127.0.0.1:${port}`}});
@@ -209,6 +210,7 @@ describe('Chatbus relay server',()=>{
       ws.send(JSON.stringify({type:'connect',platform:'kick',target:'x'}));
       await vi.waitFor(()=>expect(connect).toHaveBeenCalledTimes(1));
       await new Promise<void>(resolve=>{ws.once('close',()=>resolve());ws.close();});
+      expect(signal?.aborted).toBe(true);
       finish({close});
       await vi.waitFor(()=>expect(close).toHaveBeenCalledTimes(1),{timeout:500});
     }finally{ws.terminate();relay.close();}

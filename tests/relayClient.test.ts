@@ -59,3 +59,10 @@ describe('Chatbus relay browser client',()=>{
   });
 
 });
+
+it('reports disconnect exactly once after local close',async()=>{
+ const states=vi.fn();
+ const connection=await connectChatbusRelay({platform:'kick',target:'fixture',baseUrl:'http://localhost:3000',WebSocketImpl:MockWebSocket as unknown as typeof WebSocket,onEvent:vi.fn(),onStateChange:states});
+ connection.close();connection.close();
+ expect(states.mock.calls).toEqual([['disconnected']]);
+});
