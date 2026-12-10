@@ -174,6 +174,25 @@ describe('7TV EventAPI lifecycle', () => {
     vi.unstubAllGlobals();
   });
 
+  it('recovers from a transient socket constructor failure',()=>{
+    let attempts=0;
+    class FailingOnce extends MockWebSocket {
+      constructor(url:string) {
+        if(++attempts===1)throw new Error('Socket unavailable');
+        super(url);
+      }
+    }
+    vi.stubGlobal('WebSocket',FailingOnce);
+    const onError=vi.fn();
+    const handle=createSevenTvEventSocket({onError});
+    try{
+      expect(onError).toHaveBeenCalledOnce();
+      vi.advanceTimersByTime(1000);
+      expect(attempts).toBe(2);
+      expect(MockWebSocket.instances).toHaveLength(1);
+    }finally{handle.close();}
+  });
+
   it('waits for HELLO, installs subscriptions, and closes after three missed heartbeats', () => {
     const states: string[] = [];
     const handle = createSevenTvEventSocket({

@@ -181,14 +181,20 @@ export function createSevenTvEventSocket(
     endOfStreamCode = null;
     activeSubscriptions.clear();
 
-    const next = new WebSocket(url);
+    let next: WebSocket;
+    try { next = new WebSocket(url); }
+    catch {
+      options.onError?.(new Error('7TV EventAPI WebSocket open failed'));
+      scheduleReconnect(1006);
+      return;
+    }
     socket = next;
 
     next.onopen = () => {
       if (stopped || socket !== next) return;
       lastHeartbeatAt = Date.now();
     };
-    next.onmessage = handleMessage;
+    next.onmessage = event => { if (socket === next && !stopped) handleMessage(event); };
     next.onerror = () => {
       if (stopped || socket !== next) return;
       options.onStateChange?.('error');

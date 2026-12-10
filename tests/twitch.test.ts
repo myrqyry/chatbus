@@ -248,6 +248,25 @@ describe('Twitch EventSub socket lifecycle', () => {
     vi.unstubAllGlobals();
   });
 
+  it('recovers from a transient socket constructor failure',()=>{
+    let attempts=0;
+    class FailingOnce extends MockWebSocket {
+      constructor(url:string) {
+        if(++attempts===1)throw new Error('Socket unavailable');
+        super(url);
+      }
+    }
+    vi.stubGlobal('WebSocket',FailingOnce);
+    const onError=vi.fn();
+    const handle=createTwitchEventSubSocket({onError});
+    try{
+      expect(onError).toHaveBeenCalledOnce();
+      vi.advanceTimersByTime(1000);
+      expect(attempts).toBe(2);
+      expect(MockWebSocket.instances).toHaveLength(1);
+    }finally{handle.close();}
+  });
+
   it('waits for welcome readiness and honors Twitch keepalive negotiation', async () => {
     const states: string[] = [];
     const handle = createTwitchEventSubSocket({

@@ -17,7 +17,6 @@ interface SocketContext {
   ws: WebSocket;
   url: string;
   isServerReconnect: boolean;
-  oldSocket?: WebSocket;
   ready: boolean;
   lastActivityAt: number;
   keepaliveTimeoutMs: number | null;
@@ -105,6 +104,14 @@ export function createTwitchEventSubSocket(
     options.onStateChange?.('connected');
   };
 
+  const validReconnectUrl = (raw: string): boolean => {
+    try {
+      const url = new URL(raw);
+      return !url.username && !url.password && !url.hash &&
+        (url.protocol === 'wss:' || (url.protocol === 'ws:' && ['localhost','127.0.0.1','[::1]'].includes(url.hostname)));
+    } catch { return false; }
+  };
+
   const handleEnvelope = (context: SocketContext, envelope: TwitchEventSubEnvelope) => {
     const type = envelope.metadata.message_type;
     if (type === 'session_welcome') {
@@ -126,8 +133,12 @@ export function createTwitchEventSubSocket(
     if (type === 'session_reconnect') {
       const reconnectUrl = envelope.payload.session?.reconnect_url;
       if (!reconnectUrl || handoff) return;
+      if (!validReconnectUrl(reconnectUrl)) {
+        options.onError?.(new Error('Twitch EventSub sent an invalid reconnect URL'));
+        return;
+      }
       options.onStateChange?.('reconnecting');
-      openSocket(reconnectUrl, true, context.ws);
+      openSocket(reconnectUrl, true);
       return;
     }
 
@@ -142,16 +153,22 @@ export function createTwitchEventSubSocket(
     }
   };
 
-  function openSocket(url: string, isServerReconnect: boolean, oldSocket?: WebSocket) {
+  function openSocket(url: string, isServerReconnect: boolean) {
     if (stopped) return;
     if (!isServerReconnect) options.onStateChange?.(reconnectAttempts > 0 ? 'reconnecting' : 'connecting');
 
-    const ws = new WebSocket(url);
+    let ws: WebSocket;
+    try { ws = new WebSocket(url); }
+    catch {
+      options.onError?.(new Error('Twitch EventSub WebSocket open failed'));
+      if (!isServerReconnect || !active) scheduleReconnect();
+      else if (active.ready) options.onStateChange?.('connected');
+      return;
+    }
     const context: SocketContext = {
       ws,
       url,
       isServerReconnect,
-      oldSocket,
       ready: false,
       lastActivityAt: Date.now(),
       keepaliveTimeoutMs: null,
