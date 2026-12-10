@@ -131,7 +131,6 @@ export function normalizeTwitchHypeTrainEvent(
     channelId,
     channelName: stringValue(event.broadcaster_user_login),
     timestamp,
-    origin: 'live',
     data,
     raw: envelope,
   };

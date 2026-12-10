@@ -236,6 +236,25 @@ describe('Twitch EventSub subscription state', () => {
     vi.unstubAllGlobals();
   });
 
+  it('resolves owner identity without an explicit broadcaster ID and cancels enrichment on close', async () => {
+    let enrichmentSignal: AbortSignal | null | undefined;
+    const loaded = vi.fn();
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes('/oauth2/validate')) return Response.json({client_id:'client-1',user_id:'10',login:'streamer',scopes:['user:read:chat']});
+      if (url.includes('/helix/users')) return Response.json({data:[{id:'10',login:'streamer'}]});
+      if (url.includes('/helix/bits/cheermotes')) {
+        enrichmentSignal=init?.signal;
+        return new Promise<Response>((_,reject)=>init?.signal?.addEventListener('abort',()=>reject(new DOMException('Aborted','AbortError')),{once:true}));
+      }
+      throw new Error('Unexpected request');
+    }));
+    const connection=await connectTwitchChat({channel:'streamer',accessToken:'token-1',requireBroadcasterOwner:true,onEvent:vi.fn(),onCheermotesLoaded:loaded});
+    try { expect(enrichmentSignal).toBeDefined(); } finally { connection.close(); }
+    expect(enrichmentSignal?.aborted).toBe(true);
+    expect(loaded).not.toHaveBeenCalled();
+  });
+
   it('retains successful subscription records and removes a revoked capability', async () => {
     const events: unknown[] = [];
     const changes: Array<{ reason: string; count: number }> = [];

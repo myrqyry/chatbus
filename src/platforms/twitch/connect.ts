@@ -62,7 +62,7 @@ export async function connectTwitchChat(options: TwitchConnectOptions): Promise<
     signal: options.signal,
   });
   if (options.signal?.aborted) throw new DOMException('The operation was aborted.', 'AbortError');
-  if(options.requireBroadcasterOwner && (auth.login?.toLowerCase()!==channelName.toLowerCase() || options.broadcasterUserId!==auth.userId)) throw new Error('Twitch authorization does not match the broadcaster');
+  if(options.requireBroadcasterOwner && (auth.login?.toLowerCase()!==channelName.toLowerCase() || (options.broadcasterUserId!==undefined && options.broadcasterUserId!==auth.userId))) throw new Error('Twitch authorization does not match the broadcaster');
   const missingScopeRequirements = twitchSubscriptionMissingScopeRequirements(
     requestedSubscriptions,
     auth.scopes ?? [],
@@ -75,6 +75,8 @@ export async function connectTwitchChat(options: TwitchConnectOptions): Promise<
   const channel = options.broadcasterUserId
     ? { id: options.broadcasterUserId, login: channelName.toLowerCase() }
     : await resolveTwitchChannel(channelName, auth, options.signal);
+  if (options.signal?.aborted) throw new DOMException('The operation was aborted.', 'AbortError');
+  if (options.requireBroadcasterOwner && (channel.id !== auth.userId || channel.login.toLowerCase() !== channelName.toLowerCase())) throw new Error('Twitch authorization does not match the broadcaster');
 
   const acceptMessage = createMessageDeduper();
   const acceptNativeMessage = createMessageDeduper();
@@ -216,14 +218,14 @@ export async function connectTwitchChat(options: TwitchConnectOptions): Promise<
   };
 
   if (!options.cheermotes && !options.getCheermotes && options.loadCheermotes !== false) {
-    void fetchTwitchCheermotes(auth, channel.id, options.signal)
+    void fetchTwitchCheermotes(auth, channel.id, requestController.signal)
       .then((cheermotes) => {
-        if (options.signal?.aborted) return;
+        if (stopped || requestController.signal.aborted) return;
         loadedCheermotes = cheermotes;
         options.onCheermotesLoaded?.(cheermotes);
       })
       .catch((error) => {
-        if (options.signal?.aborted) return;
+        if (stopped || requestController.signal.aborted) return;
         options.onError?.(error instanceof Error ? error : new Error('Twitch Cheermote enrichment failed'));
       });
   }

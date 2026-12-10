@@ -2,7 +2,7 @@ import {describe,it,expect} from 'vitest';
 import {normalizeTwitchEventSubNotification,parseTwitchEventSubFrame,toSocialSignal,planTwitchCapabilities} from '../src/index';
 const get=(type:string,data:Record<string,unknown>)=>{
  const env=parseTwitchEventSubFrame(JSON.stringify({metadata:{message_id:'delivery',message_type:'notification',message_timestamp:'2026-11-27T12:00:00Z',subscription_type:type},payload:{event:data}}))!;
- const ev=normalizeTwitchEventSubNotification(env);return ev?toSocialSignal(ev):null;
+ const ev=normalizeTwitchEventSubNotification(env);if(ev)expect(ev.origin).toBeUndefined();return ev?toSocialSignal(ev):null;
 };
 const channel={broadcaster_user_id:'1',broadcaster_user_login:'garden',user_id:'2',user_login:'fox',id:'redemption'};
 describe('charity and power-up evidence',()=>{

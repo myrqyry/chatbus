@@ -163,13 +163,13 @@ describe('Twitch Hype Train support', () => {
     ));
 
     expect(normalized).not.toBeNull();
+    expect(normalized?.origin).toBeUndefined();
     expect(normalized).toMatchObject({
       id: 'delivery-1',
       type: 'hype-train',
       platform: 'twitch',
       channelId: 'broadcaster',
       channelName: 'streamer',
-      origin: 'live',
       data: {
         phase: 'progress',
         id: 'train-1',

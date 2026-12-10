@@ -356,13 +356,13 @@ export function normalizeTwitchEventSubNotification(
     const received=subscriptionType==='channel.shoutout.receive',prefix=received?'from_broadcaster_':'to_broadcaster_';
     const otherId=stringValue(event[prefix+'user_id']),otherName=stringValue(event[prefix+'user_login']),displayName=stringValue(event[prefix+'user_name']);
     if(!otherId||!otherName)return null;
-    return {id:envelope.metadata.message_id,type:'shoutout',platform:'twitch',channelId,channelName,timestamp,origin:'live',
+    return {id:envelope.metadata.message_id,type:'shoutout',platform:'twitch',channelId,channelName,timestamp,
       ...(received?{user:{platform:'twitch',id:otherId,username:otherName,displayName}}:{}),
       data:{direction:received?'received':'sent',otherId,otherName,displayName,count:event.viewer_count},raw:envelope};
   }
   if(subscriptionType==='channel.ad_break.begin'){
     if(!channelId)return null;
-    return {id:envelope.metadata.message_id,type:'ad-break',platform:'twitch',channelId,channelName,timestamp,origin:'live',
+    return {id:envelope.metadata.message_id,type:'ad-break',platform:'twitch',channelId,channelName,timestamp,
       data:{durationSeconds:event.duration_seconds,startedAt:event.started_at,automatic:event.is_automatic},raw:envelope};
   }
   const charity=/^channel\.charity_campaign\.(start|progress|stop|donate)$/.exec(subscriptionType);
@@ -372,9 +372,9 @@ export function normalizeTwitchEventSubNotification(
   };
   if(charity){
     if(!channelId||!stringValue(event.id))return null;
-    if(charity[1]==='donate')return {id:stringValue(event.id),type:'donation',platform:'twitch',channelId,channelName,timestamp,origin:'live',user:rewardActor(),data:{charityDonation:true,campaignId:stringValue(event.campaign_id),charityName:stringValue(event.charity_name),money:event.amount},raw:envelope};
+    if(charity[1]==='donate')return {id:stringValue(event.id),type:'donation',platform:'twitch',channelId,channelName,timestamp,user:rewardActor(),data:{charityDonation:true,campaignId:stringValue(event.campaign_id),charityName:stringValue(event.charity_name),money:event.amount},raw:envelope};
     const phase=charity[1]==='start'?'begin':charity[1]==='stop'?'end':'progress';
-    return {id:envelope.metadata.message_id,type:'charity',platform:'twitch',channelId,channelName,timestamp,origin:'live',data:{...event,phase},raw:envelope};
+    return {id:envelope.metadata.message_id,type:'charity',platform:'twitch',channelId,channelName,timestamp,data:{...event,phase},raw:envelope};
   }
   if(subscriptionType==='channel.channel_points_automatic_reward_redemption.add'||subscriptionType==='channel.bits.use'||subscriptionType==='channel.custom_power_up_redemption.add'){
     if(!channelId)return null;
@@ -389,7 +389,7 @@ export function normalizeTwitchEventSubNotification(
     if(automatic&&(!type||['message_effect','gigantify_an_emote','celebration'].includes(type)))return null;
     if(!automatic&&!custom&&!type)return null;
     const bits=custom?(stringValue(event.user_id)?event.user_id===channelId?0:details.bits:undefined):automatic?undefined:event.bits;
-    return {id:stringValue(event.id)??envelope.metadata.message_id,type:'reward-redemption',platform:'twitch',channelId,channelName,timestamp,origin:'live',user:rewardActor(),
+    return {id:stringValue(event.id)??envelope.metadata.message_id,type:'reward-redemption',platform:'twitch',channelId,channelName,timestamp,user:rewardActor(),
       data:{reward:{id:custom?details.id:undefined,title:custom?details.title:undefined,type,kind,cost:automatic?(event.user_id===channelId?0:details.channel_points):undefined},
         bits,userInput:custom?event.user_input:asRecord(event.message)?.text},raw:envelope};
   }
