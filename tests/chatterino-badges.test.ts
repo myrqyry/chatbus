@@ -3,6 +3,15 @@ import {createChatterinoBadgeLoader} from '../src/identity/chatterino';
 
 const row={tooltip:'Chatterino Supporter',image1:'https://cdn.example/one.png',image2:'https://cdn.example/two.png',image3:'https://cdn.example/three.png',users:['123','456']};
 describe('Chatterino public Twitch badge catalog',()=>{
+ it('uses the current global fetch by default',async()=>{
+  const fetcher=vi.fn(async()=>Response.json({badges:[row]}));
+  vi.stubGlobal('fetch',fetcher);
+  try{
+   const result=await createChatterinoBadgeLoader()('123');
+   expect(result).toMatchObject({ok:true,value:[{provider:'chatterino'}]});
+   expect(fetcher).toHaveBeenCalledOnce();
+  }finally{vi.unstubAllGlobals();}
+ });
  it('coalesces all user IDs into one catalog request and preserves real scales',async()=>{
   const fetcher=vi.fn(async()=>Response.json({badges:[row]}));
   const load=createChatterinoBadgeLoader(fetcher);
