@@ -4,6 +4,7 @@ export interface LocalChatbusRelayStatus {
   available: boolean;
   protocol: typeof RELAY_PROTOCOL_VERSION;
   platforms: RelayPlatform[];
+  streamerbotRoom?: {platform:'twitch'|'kick'|'youtube';target:string};
 }
 
 const unavailable = (): LocalChatbusRelayStatus => ({
@@ -31,7 +32,17 @@ export async function getLocalChatbusRelayStatus(
         body.protocol !== RELAY_PROTOCOL_VERSION || !Array.isArray(body.platforms)) {
       return unavailable();
     }
-    return { available: true, protocol: RELAY_PROTOCOL_VERSION, platforms: [...new Set(body.platforms.filter(isRelayPlatform))] };
+    const platforms = [...new Set(body.platforms.filter(isRelayPlatform))];
+    const raw = body.streamerbotRoom;
+    let streamerbotRoom: LocalChatbusRelayStatus['streamerbotRoom'];
+    if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+      const {platform,target} = raw as Record<string,unknown>;
+      if ((platform==='twitch'||platform==='kick'||platform==='youtube') && platforms.includes(platform) &&
+          typeof target==='string' && (platform==='youtube'?/^[A-Za-z0-9_-]{11}$/:/^[a-z0-9_]{1,25}$/).test(target)) {
+        streamerbotRoom={platform,target};
+      }
+    }
+    return { available: true, protocol: RELAY_PROTOCOL_VERSION, platforms, ...(streamerbotRoom ? {streamerbotRoom}: {}) };
   } catch {
     return unavailable();
   } finally {

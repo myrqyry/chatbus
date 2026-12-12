@@ -1,3 +1,5 @@
+import {createCompanionRoomPool} from '../companion/rooms';
+import {matchesStreamerbotRoom,validateCompanionStreamerbotConfig,type CompanionStreamerbotConfig} from '../companion/streamerbot-config';
 import type { IncomingMessage, ServerResponse, Server as HttpServer } from 'node:http';
 import type { Duplex } from 'node:stream';
 import { WebSocket, WebSocketServer } from 'ws';
@@ -182,17 +184,39 @@ function isLoopbackRequest(request: IncomingMessage): boolean {
 export interface LocalKickRelayOptions {
   server: HttpServer;
   emitInitialHistory: boolean;
+  streamerbot?: CompanionStreamerbotConfig;
   connect?: RelayConnector;
 }
 
 /** Mount on an existing local HTTP server. No additional service or port.
  * Reverse proxies must not forward the local control routes publicly. */
 export function attachLocalKickRelay(options: LocalKickRelayOptions) {
-  const relay = attachChatbusRelayServer({
+  const streamerbot = options.streamerbot === undefined ? undefined : validateCompanionStreamerbotConfig(options.streamerbot);
+  const platform = streamerbot?.platform ?? 'twitch';
+  const target = streamerbot?.platform === 'youtube' ? streamerbot.videoId : streamerbot?.channelName;
+  const room = streamerbot && target ? {platform,target} : undefined;
+  const pool = createCompanionRoomPool(async (selected,signal,cb) => {
+    if (!streamerbot || selected.kind !== 'streamerbot' || !matchesStreamerbotRoom(streamerbot,selected.platform,selected.target)) {
+      throw Error('Streamer.bot room not configured');
+    }
+    const {connectStreamerbot} = await import('../platforms/streamerbot');
+    return connectStreamerbot({...streamerbot,signal,onStateChange:cb.onStateChange,onError:cb.onError,
+      onEvent:event=>{if(event.origin==='live')cb.onEvent(event);}});
+  });
+  type LocalRoute = {kind:'native';spec:ChatBusConnectionSpec} | {kind:'streamerbot';platform:'twitch'|'kick'|'youtube';target:string};
+  const relay = attachResolvedChatbusRelayServer<LocalRoute>({
     server: options.server,
     authorizeUpgrade: isLoopbackRequest,
-    resolveConnection: request => resolveLocalKickRelayConnection(request, options.emitInitialHistory),
-    connect: options.connect,
+    resolveConnection: request => {
+      if(room && matchesStreamerbotRoom(streamerbot,request.platform,request.target)) return {kind:'streamerbot',...room};
+      return {kind:'native',spec:resolveLocalKickRelayConnection(request, options.emitInitialHistory)};
+    },
+    connect: async (selected,callbacks,signal) => {
+      if(selected.kind==='streamerbot')return pool.subscribe({...selected,key:'streamerbot:'+selected.platform+':'+selected.target},callbacks);
+      const spec=selected.spec;
+      const scopedSignal=spec.options.signal?AbortSignal.any([spec.options.signal,signal]):signal;
+      return (options.connect??defaultConnect)({...spec,options:{...spec.options,signal:scopedSignal}} as ChatBusConnectionSpec,callbacks);
+    },
   });
   let closed = false;
   return {
@@ -206,11 +230,11 @@ export function attachLocalKickRelay(options: LocalKickRelayOptions) {
         'X-Content-Type-Options': 'nosniff',
       });
       response.end(JSON.stringify(status === 200
-        ? { available: true, mode: 'local', protocol: RELAY_PROTOCOL_VERSION, platforms: ['kick'] }
+        ? { available: true, mode: 'local', protocol: RELAY_PROTOCOL_VERSION, platforms: room && room.platform !== 'kick' ? ['kick', room.platform] : ['kick'], ...(room ? {streamerbotRoom:room} : {}) }
         : { available: false }));
       return true;
     },
-    close() { if (!closed) { closed = true; relay.close(); } },
+    close() { if (!closed) { closed = true; relay.close(); pool.close(); } },
   };
 }
 

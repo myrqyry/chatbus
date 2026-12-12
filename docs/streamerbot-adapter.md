@@ -102,3 +102,17 @@ Tested with the official SDK against a controlled local WebSocket server,
 not a live Streamer.bot instance. The managed companion now accepts an
 explicitly configured room on any of these three platforms; see
 [managed companion](managed-companion.md) for routing and restrictions.
+
+## Local browser hosts
+
+The existing local Kick relay can accept optional trusted host
+`streamerbot` configuration in the same shape as the managed companion.
+It advertises the exact selected room as `streamerbotRoom` in the existing
+same-origin status endpoint (no endpoint or password is returned).
+Clients send the unchanged relay v1 platform/target command. Only that
+room uses Streamer.bot; unrelated Kick rooms keep the native relay and
+other platforms are not enabled by this local host. The host shares the
+selected upstream connection and forwards explicitly live events only.
+Existing loopback peer, Host and same-origin upgrade requirements apply.
+Do not forward these routes through a public reverse proxy. No separate
+service or browser-side SDK configuration is necessary.

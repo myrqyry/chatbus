@@ -184,3 +184,45 @@ describe('managed companion Streamer.bot routing', () => {
     } })).toThrow();
   });
 });
+
+it('exposes one configured browser-local Streamer.bot room, shares it and filters provenance', async () => {
+  const { createServer } = await import('node:http');
+  const { attachLocalKickRelay } = await import('../src/relay/server');
+  const { getLocalChatbusRelayStatus } = await import('../src/relay/status');
+  const { WebSocket } = await import('ws');
+  const { url, peers } = await fixture('example', true);
+  const server = createServer((req,res)=>{if(!relay.handleStatus(req,res)){res.statusCode=404;res.end();}});
+  const relay = attachLocalKickRelay({server,emitInitialHistory:true,streamerbot:{channelName:'example',url,password:'fixture-password'}});
+  const clients: WebSocket[] = [];
+  try {
+    await new Promise<void>(r=>server.listen(0,'127.0.0.1',r));
+    const address=server.address();
+    if(!address||typeof address==='string')throw Error('no address');
+    const origin='http://127.0.0.1:'+address.port;
+    const status=await getLocalChatbusRelayStatus((path,init)=>fetch(origin+path,init));
+    expect(status).toEqual({available:true,protocol:1,platforms:['kick','twitch'],streamerbotRoom:{platform:'twitch',target:'example'}});
+    expect(JSON.stringify(status)).not.toContain('fixture-password');
+    const open=(target:string)=>{
+      const ws=new WebSocket(origin.replace('http:','ws:')+'/api/chatbus/live',{headers:{Origin:origin}});
+      clients.push(ws);
+      const packets:Array<Record<string,any>>=[];
+      ws.on('message',raw=>{const p=JSON.parse(String(raw));packets.push(p);if(p.type==='ready')ws.send(JSON.stringify({type:'connect',platform:'twitch',target}));});
+      return {ws,packets};
+    };
+    const wrong=open('other');
+    await until(()=>wrong.packets.some(p=>p.type==='error'));
+    expect(peers).toHaveLength(0);
+    const a=open('EXAMPLE'),b=open('example');
+    await until(()=>[a,b].every(c=>c.packets.some(p=>p.state==='connected')));
+    expect(peers).toHaveLength(1);
+    send(peers[0],'one');send(peers[0],'one');send(peers[0],'test',true);
+    await until(()=>[a,b].every(c=>c.packets.some(p=>p.event?.id==='one')));
+    expect(b.packets.filter(p=>p.type==='event').map(p=>p.event.id)).toEqual(['one']);
+    a.ws.close();
+    await until(()=>a.ws.readyState===3);
+    send(peers[0],'two');
+    await until(()=>b.packets.some(p=>p.event?.id==='two'));
+    b.ws.close();
+    await until(()=>peers[0].readyState===3);
+  }finally{clients.forEach(ws=>ws.terminate());relay.close();await new Promise<void>(r=>server.close(()=>r()));}
+});
