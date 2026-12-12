@@ -49,9 +49,10 @@ The room pool normalizes public Kick and TikTok channels, preserves
 case-sensitive YouTube video IDs, shares one provider per room, retains
 only current connection state, and does not replay previously received
 events to later clients. No OAuth is routed through this service. Twitch
-continues to use the already-verified direct browser transport; the
-companion supports Kick, optional public YouTube InnerTube, and optional
-TikTok. Only Kick has been verified live through this process.
+continues to use the direct browser transport by default; the companion
+supports Kick, optional public YouTube InnerTube, optional TikTok, and
+explicitly configured Streamer.bot Twitch feeds (see below). Only Kick has
+been verified live through the managed relay process.
 Provider errors and authorization requirements remain provider-specific.
 Do not assume TikTok signing is free or that unofficial public readers
 are stable or equivalent to official event APIs.
@@ -133,3 +134,53 @@ message and exited cleanly. The native Chatterino12 linked dock
 also received a real public chat row. The public reader is unofficial;
 sending, account management and full moderation parity are not
 provided. No new official API path or provider dependency.
+
+
+## Optional Streamer.bot room — 2026-12-11
+
+A trusted native host may configure one Twitch room on its managed companion:
+
+```ts
+const manager = createManagedCompanion({
+  entry: installedCompanionPath,
+  streamerbot: {
+    channelName: 'your_twitch_login',
+    channelId: '12345678', // optional additional identity check
+    url: 'wss://your-trusted-streamerbot-host.example/',
+    password: streamerbotPassword,
+  },
+});
+```
+
+The launcher supplies configuration only to its child environment using
+`CHATBUS_COMPANION_STREAMERBOT` (JSON with the same fields). Native owners
+launching directly may provide that variable in the child's environment.
+Do not put it in shell history, command-line arguments, logs or browser
+configuration. The child deletes the environment variable after reading it;
+the same-user process boundary is not a credential vault. The launcher does
+not inherit ambient Streamer.bot configuration when its option is absent.
+The default URL is loopback WS; other hosts require WSS. A nonempty password
+is mandatory on this managed path.
+
+Authorized native relay clients continue to send the same v1 command:
+`{"type":"connect","platform":"twitch","target":"your_twitch_login"}`.
+The host selects the configured feed; clients cannot set endpoints or
+passwords. Other Twitch rooms are refused and the unconfigured companion
+still refuses Twitch. There is no fallback to another transport. The room
+pool shares a single upstream connection across subscribers and closes it
+when the last subscriber leaves.
+
+Because some consumers interpret missing origin as live, this managed path
+only forwards events explicitly marked live by the authenticated adapter.
+Explicit test events and unlabelled events are not relayed. The direct
+library adapter remains available with its documented broader observation
+semantics. See [Streamer.bot adapter](streamerbot-adapter.md).
+
+Verification: actual built child, official SDK and a loopback protocol
+fixture, two authenticated native relay clients, single upstream
+subscription, room refusal, deduplication, live provenance, test/unlabelled
+filtering, continued delivery after one client leaves, final upstream
+teardown and child shutdown. No actual Streamer.bot instance or production
+Twitch account was exercised. Application configuration UI, native
+packaging, additional platform adapters and Timeline action integration
+remain separate work; no background service was installed.

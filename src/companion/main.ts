@@ -1,6 +1,7 @@
 /** Child entry: stdin is an owner-lifetime pipe, stdout carries one readiness line.
  * Never log the readiness line or expose it to browser scripts. */
 import {createCompanionHost} from './host';
+import {COMPANION_STREAMERBOT_ENV,parseCompanionStreamerbotConfig} from './streamerbot-config';
 let stopping=false;
 let host:Awaited<ReturnType<typeof createCompanionHost>>|undefined;
 const stop=async()=>{
@@ -15,7 +16,9 @@ process.on('SIGTERM',()=>void stop());
 process.on('SIGINT',()=>void stop());
 process.stdin.resume();
 try{
- host=await createCompanionHost();
+ const rawConfig=process.env[COMPANION_STREAMERBOT_ENV];
+ delete process.env[COMPANION_STREAMERBOT_ENV];
+ host=await createCompanionHost({streamerbot:parseCompanionStreamerbotConfig(rawConfig)});
  if(stopping){await host.close();process.exit(0);}
  process.stdout.write(JSON.stringify({type:'ready',protocol:1,origin:host.origin,token:host.token})+'\n');
 }catch{

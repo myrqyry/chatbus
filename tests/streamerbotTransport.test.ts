@@ -108,3 +108,79 @@ describe('Streamer.bot SDK transport over a real loopback WebSocket', () => {
     }
   });
 });
+
+describe('managed companion Streamer.bot routing', () => {
+  it('shares one authenticated feed across actual child relay clients, and refuses other rooms', async () => {
+    const { createManagedCompanion } = await import('../src/companion/launcher');
+    const { build } = await import('esbuild');
+    const { mkdtemp, rm } = await import('node:fs/promises');
+    const { resolve } = await import('node:path');
+    const { WebSocket } = await import('ws');
+    const { url, peers, requests } = await fixture('example', true);
+    const dir = await mkdtemp(resolve('node_modules/.streamerbot-companion-'));
+    const entry = resolve(dir, 'entry.mjs');
+    const manager = createManagedCompanion({ entry, streamerbot: {
+      url, channelName: 'Example', channelId: '42', password: 'fixture-password',
+    } });
+    const sockets: WebSocket[] = [];
+    try {
+      await build({ entryPoints: ['src/companion/main.ts'], outfile: entry,
+        bundle: true, platform: 'node', format: 'esm', packages: 'external', target: 'node24' });
+      const lease = await manager.acquire();
+      const open = (target: string) => {
+        const ws = new WebSocket(lease.origin.replace('http:', 'ws:') + '/api/chatbus/live',
+          { headers: { Origin: lease.origin, Authorization: 'Bearer ' + lease.token } });
+        sockets.push(ws);
+        const packets: Array<Record<string, any>> = [];
+        ws.on('message', raw => {
+          const packet = JSON.parse(String(raw));
+          packets.push(packet);
+          if (packet.type === 'ready') ws.send(JSON.stringify({ type: 'connect', platform: 'twitch', target }));
+        });
+        return { ws, packets };
+      };
+      const wrong = open('elsewhere');
+      await until(() => wrong.packets.some(p => p.type === 'error'));
+      expect(peers).toHaveLength(0);
+      const a = open('example'), b = open('EXAMPLE');
+      await until(() => a.packets.some(p => p.state === 'connected') && b.packets.some(p => p.state === 'connected'));
+      expect(peers).toHaveLength(1);
+      expect(requests.filter(r => r === 'Subscribe')).toHaveLength(1);
+      expect(wrong.packets.some(p => p.type === 'event')).toBe(false);
+      send(peers[0], 'one'); send(peers[0], 'one'); send(peers[0], 'test', true);
+      peers[0].send(JSON.stringify({ timeStamp: '2026-01-02T03:04:05Z', event: { source: 'Twitch', type: 'ChatMessage' },
+        data: { messageId: 'unlabelled', user: { id: 'u', login: 'alice' }, broadcaster: { id: '42' }, text: 'unknown' } }));
+      await until(() => a.packets.some(p => p.event?.id === 'one') && b.packets.some(p => p.event?.id === 'one'));
+      expect(a.packets.filter(p => p.type === 'event').map(p => p.event.id)).toEqual(['one']);
+      expect(a.packets.find(p => p.type === 'event')?.event).toMatchObject({ origin: 'live', channelId: '42' });
+      a.ws.close();
+      await until(() => a.ws.readyState === 3);
+      send(peers[0], 'two');
+      await until(() => b.packets.some(p => p.event?.id === 'two'));
+      expect(peers[0].readyState).toBe(1);
+      expect(b.packets.filter(p => p.type === 'event').map(p => p.event.id)).toEqual(['one', 'two']);
+      expect(JSON.stringify(b.packets)).not.toContain('fixture-password');
+      b.ws.close();
+      await until(() => peers[0].readyState === 3);
+      expect(wrong.packets.some(p => p.type === 'event')).toBe(false);
+      await lease.release();
+      expect(manager.running()).toBe(false);
+    } finally {
+      sockets.forEach(ws => ws.terminate());
+      await manager.close();
+      await rm(dir, { recursive: true, force: true });
+    }
+  }, 15000);
+
+  it('requires explicit trusted configuration and does not enable arbitrary Twitch rooms', async () => {
+    const { resolveCompanionRoom } = await import('../src/companion/rooms');
+    const { createManagedCompanion } = await import('../src/companion/launcher');
+    expect(() => resolveCompanionRoom({ platform: 'twitch', target: 'example' })).toThrow();
+    expect(() => createManagedCompanion({ entry: '/tmp/unused.mjs', streamerbot: {
+      channelName: 'example', password: '', url: 'ws://127.0.0.1:8080/',
+    } })).toThrow();
+    expect(() => createManagedCompanion({ entry: '/tmp/unused.mjs', streamerbot: {
+      channelName: 'example', password: 'fixture-password', url: 'ws://example.com/',
+    } })).toThrow();
+  });
+});

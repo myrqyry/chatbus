@@ -60,8 +60,25 @@ const defaultConnect: RelayConnector = async (spec, callbacks) => {
 };
 
 export function attachChatbusRelayServer(options: ChatbusRelayServerOptions): ChatbusRelayServer {
-  const relayPath = options.path ?? '/api/chatbus/live';
   const connector = options.connect ?? defaultConnect;
+  return attachResolvedChatbusRelayServer({
+    ...options,
+    connect: (spec, callbacks, signal) => {
+      const scopedSignal = spec.options.signal ? AbortSignal.any([spec.options.signal, signal]) : signal;
+      const scopedSpec = { ...spec, options: { ...spec.options, signal: scopedSignal } } as ChatBusConnectionSpec;
+      return connector(scopedSpec, callbacks);
+    },
+  });
+}
+
+// Internal host seam: resolve to the host's own typed room descriptor rather
+// than pretending a non-native provider is a direct ChatBusConnectionSpec.
+export function attachResolvedChatbusRelayServer<Room>(options:
+  Omit<ChatbusRelayServerOptions, 'resolveConnection' | 'connect'> & {
+    resolveConnection(request: RelayConnectRequest): Room | Promise<Room>;
+    connect(room: Room, callbacks: RelayCallbacks, signal: AbortSignal): Promise<RelayConnection>;
+  }): ChatbusRelayServer {
+  const relayPath = options.path ?? '/api/chatbus/live';
   const maxBufferedBytes = options.maxBufferedBytes ?? 1024 * 1024;
   if (!Number.isSafeInteger(maxBufferedBytes) || maxBufferedBytes <= 0) {
     throw new RangeError('maxBufferedBytes must be a positive safe integer');
@@ -105,13 +122,11 @@ export function attachChatbusRelayServer(options: ChatbusRelayServerOptions): Ch
         const command = parseRelayCommand(String(raw));
         const spec = await options.resolveConnection({ platform: command.platform, target: command.target });
         if (!isCurrent()) return;
-        const signal = spec.options.signal ? AbortSignal.any([spec.options.signal, controller.signal]) : controller.signal;
-        const scopedSpec = { ...spec, options: { ...spec.options, signal } } as ChatBusConnectionSpec;
-        const handle = await connector(scopedSpec, {
+        const handle = await options.connect(spec, {
           onEvent: event => emit({ type: 'event', event }),
           onStateChange: state => emit({ type: 'state', state }),
           onError: error => emit({ type: 'error', message: error.message }),
-        });
+        }, controller.signal);
         if (!isCurrent()) { handle.close(); return; }
         connection = handle;
       } catch (error) {

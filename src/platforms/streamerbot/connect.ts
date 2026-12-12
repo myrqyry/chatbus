@@ -1,3 +1,4 @@
+import { streamerbotEndpoint } from './endpoint';
 import { StreamerbotClient, type SubscribeResponse } from '@streamerbot/client';
 import type { ChatConnectionState, ChatEvent } from '../../types/chat';
 import type { EmoteSet } from '../../types/emotes';
@@ -21,16 +22,6 @@ export interface StreamerbotConnection {
   state(): ChatConnectionState;
 }
 
-function endpoint(value: string) {
-  const url = new URL(value);
-  const loopback = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
-  if (url.username || url.password || url.hash || url.search ||
-      !(url.protocol === 'wss:' || (url.protocol === 'ws:' && loopback))) {
-    throw new Error('Streamer.bot requires WSS or loopback WS, without URL credentials, query or fragment');
-  }
-  return { scheme: url.protocol.slice(0, -1), host: url.hostname,
-    port: Number(url.port || (url.protocol === 'wss:' ? 443 : 80)), endpoint: url.pathname };
-}
 
 const canonical = (name: string) => name.trim().replace(/^#/, '').toLowerCase();
 const HANDSHAKE_TIMEOUT = 30_000;
@@ -39,7 +30,7 @@ const MAX_DEDUPE_LIMIT = 8192;
 /** Read-only Twitch adapter. The official SDK owns protocol authentication and
  * requests; this adapter owns subscription admission, room scope, and teardown. */
 export function connectStreamerbot(options: StreamerbotConnectOptions): StreamerbotConnection {
-  const address = endpoint(options.url ?? 'ws://127.0.0.1:8080/');
+  const address = streamerbotEndpoint(options.url ?? 'ws://127.0.0.1:8080/');
   const channelName = canonical(options.channelName);
   if (!channelName) throw new Error('Streamer.bot channelName is required');
   const limit = options.dedupeLimit ?? 1024;

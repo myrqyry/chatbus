@@ -1,5 +1,7 @@
 import {spawn,type ChildProcessWithoutNullStreams} from 'node:child_process';
 import {isAbsolute} from 'node:path';
+import {COMPANION_STREAMERBOT_ENV,validateCompanionStreamerbotConfig,type CompanionStreamerbotConfig} from './streamerbot-config';
+export type {CompanionStreamerbotConfig} from './streamerbot-config';
 interface Endpoint {origin:string;token:string}
 export interface CompanionLease extends Endpoint {
  /** Resolves if this child exits, including after a crash; reacquire to restart. */
@@ -7,10 +9,11 @@ export interface CompanionLease extends Endpoint {
  release():Promise<void>;
 }
 type Run={child:ChildProcessWithoutNullStreams;ready:Promise<Endpoint>;exited:Promise<void>;users:number;endpoint?:Endpoint;stopping?:Promise<void>};
-export function createManagedCompanion(options:{entry:string;nodeExecutable?:string;startupMs?:number}){
+export function createManagedCompanion(options:{entry:string;nodeExecutable?:string;startupMs?:number;streamerbot?:CompanionStreamerbotConfig}){
  if(!isAbsolute(options.entry))throw Error('Companion entry must be an absolute installed path');
  const startupMs=options.startupMs??10000;
  if(!Number.isFinite(startupMs)||startupMs<1||startupMs>60000)throw Error('Invalid startup deadline');
+ const streamerbot=options.streamerbot===undefined?undefined:validateCompanionStreamerbotConfig(options.streamerbot);
  let current:Run|undefined,closed=false;
  function stop(run:Run):Promise<void>{
   if(run.stopping)return run.stopping;
@@ -22,7 +25,10 @@ export function createManagedCompanion(options:{entry:string;nodeExecutable?:str
   return run.stopping;
  }
  function start():Run{
-  const child=spawn(options.nodeExecutable??process.execPath,[options.entry],{stdio:['pipe','pipe','pipe'],windowsHide:true,shell:false});
+  const env={...process.env};
+  delete env[COMPANION_STREAMERBOT_ENV];
+  if(streamerbot)env[COMPANION_STREAMERBOT_ENV]=JSON.stringify(streamerbot);
+  const child=spawn(options.nodeExecutable??process.execPath,[options.entry],{stdio:['pipe','pipe','pipe'],windowsHide:true,shell:false,env});
   let accept!:(value:Endpoint)=>void,reject!:(error:Error)=>void,exit!:()=>void;
   const ready=new Promise<Endpoint>((resolve,rejectReady)=>{accept=resolve;reject=rejectReady;});
   const exited=new Promise<void>(resolve=>{exit=resolve;});

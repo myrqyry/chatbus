@@ -41,8 +41,10 @@ transport; only authenticated feeds with explicit non-test evidence receive
 live provenance. IDs are deduplicated per event kind and room with a bounded
 cache retained across reconnects. Events without reliable IDs are not guessed.
 Do not run this feed and a native feed for the same room without consumer-level
-deduplication. Connection is opt-in at the library entrypoint; companion and
-application settings are not wired yet.
+deduplication. Connection is opt-in at the library entrypoint. The managed native companion
+also accepts one explicitly configured authenticated room and forwards only
+explicit live events; see [managed companion](managed-companion.md).
+Application settings are not wired yet.
 
 References:
 - https://github.com/streamerbot/client/tree/962af05196c5fa4efa63cb634faa21b5e242d2c9

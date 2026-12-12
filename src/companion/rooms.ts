@@ -2,7 +2,10 @@ import type {ChatBusConnectionSpec} from '../bus';
 import type {RelayConnectRequest} from '../relay/protocol';
 import type {ChatConnectionState,ChatEvent} from '../types/chat';
 import {normalizeTikTokChannel} from '../platforms/tiktok';
-export interface CompanionRoom {key:string;spec:ChatBusConnectionSpec}
+import type {CompanionStreamerbotConfig} from './streamerbot-config';
+export type CompanionRoom =
+ | {kind:'native';key:string;spec:ChatBusConnectionSpec}
+ | {kind:'streamerbot';key:string;channelName:string};
 export interface RoomCallbacks {
  onEvent(event:ChatEvent):void;
  onStateChange(state:ChatConnectionState):void;
@@ -10,20 +13,24 @@ export interface RoomCallbacks {
 }
 type Handle={close():void};
 export type StartRoom=(room:CompanionRoom,signal:AbortSignal,callbacks:RoomCallbacks)=>Promise<Handle>;
-export function resolveCompanionRoom(request:RelayConnectRequest):CompanionRoom{
+export function resolveCompanionRoom(request:RelayConnectRequest, streamerbot?:CompanionStreamerbotConfig):CompanionRoom{
  const platform=request.platform;
  const raw=request.target.trim();
  if(platform==='youtube'){
   if(!/^[a-zA-Z0-9_-]{11}$/.test(raw))throw Error('Expected a YouTube video ID');
-  return {key:'youtube:'+raw,spec:{platform,transport:'innertube',options:{liveId:raw}}};
+  return {kind:'native',key:'youtube:'+raw,spec:{platform,transport:'innertube',options:{liveId:raw}}};
  }
  if(platform==='tiktok'){
   const channel=normalizeTikTokChannel(raw);
-  return {key:platform+':'+channel,spec:{platform,options:{channel}}};
+  return {kind:'native',key:platform+':'+channel,spec:{platform,options:{channel}}};
  }
  const channel=raw.toLowerCase();
- if(platform==='kick'&&/^[a-z0-9_-]{1,100}$/.test(channel))return {key:platform+':'+channel,spec:{platform,options:{channel,emitInitialHistory:false,retryInitialLookup:true}}};
- if(platform==='twitch')throw Error('Use the browser-native Twitch transport');
+ if(platform==='kick'&&/^[a-z0-9_-]{1,100}$/.test(channel))return {kind:'native',key:platform+':'+channel,spec:{platform,options:{channel,emitInitialHistory:false,retryInitialLookup:true}}};
+ if(platform==='twitch'){
+  if(!streamerbot)throw Error('Use the browser-native Twitch transport');
+  if(channel!==streamerbot.channelName)throw Error('Twitch room is not enabled on this companion');
+  return {kind:'streamerbot',key:'streamerbot:twitch:'+channel,channelName:channel};
+ }
  throw Error('Invalid companion target');
 }
 type Session={controller:AbortController;clients:Set<RoomCallbacks>;state:ChatConnectionState;handle?:Handle};
