@@ -620,7 +620,7 @@ See [Social signal contract](docs/social-signals.md). Authorized Twitch broadcas
 
 ## Optional Streamer.bot feed
 
-An opt-in read-only Twitch adapter is available at `@myrqyry/chatbus/streamerbot`.
+An opt-in read-only Twitch, Kick and YouTube adapter is available at `@myrqyry/chatbus/streamerbot`.
 It preserves direct platform transports and uses the official client SDK.
 See [Streamer.bot adapter](docs/streamerbot-adapter.md) for setup, coverage and limitations.
 

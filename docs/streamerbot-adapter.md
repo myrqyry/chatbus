@@ -1,6 +1,6 @@
 # Optional Streamer.bot feed
 
-Chatbus exposes a read-only Twitch adapter using the official MIT-licensed
+Chatbus exposes a read-only Twitch, Kick and YouTube adapter using the official MIT-licensed
 `@streamerbot/client` 2.0.2. It is not enabled by default, does not replace
 native providers, and does not execute actions or send chat messages.
 
@@ -28,7 +28,7 @@ GetEvents, whose documented example uses lower-case categories.
 Use WSS for non-loopback connections and keep passwords in trusted host code;
 never embed them in a public overlay URL. Logging inside the SDK is disabled.
 
-Supported event families: chat, deletion, modern room clear, bans, timeouts,
+Supported Twitch event families: chat, deletion, modern room clear, bans, timeouts,
 follows, raids, redemptions, subs/resubs, individual gift subs and cheers.
 The parser accepts the legacy SDK type shapes and the documented flattened
 v1.0.7+ schemas; modern room-scoped events require matching broadcaster IDs.
@@ -91,13 +91,14 @@ authentication or chat disconnect events. This is not a substitute for a
 per-event room identity. No undocumented numeric role mappings or guessed
 moderation payloads. Kick follows lack an explicit test flag, so remain
 unlabelled observations, not authenticated live evidence. New platform native
-artwork, message deletions, additional events, managed companion routing and
-application settings are not implemented in this pass. Do not replace the
+artwork, message deletions, additional events and application settings
+remain unimplemented. Do not replace the
 native moderation-capable transports with these partial feeds.
 
 Source contracts: Streamer.bot's documented [requests](https://docs.streamer.bot/api/websocket/requests),
 [Kick events](https://docs.streamer.bot/api/websocket/events/kick) and
 [YouTube events](https://docs.streamer.bot/api/websocket/events/youtube).
 Tested with the official SDK against a controlled local WebSocket server,
-not a live Streamer.bot instance. The existing companion remains Twitch-only
-for Streamer.bot.
+not a live Streamer.bot instance. The managed companion now accepts an
+explicitly configured room on any of these three platforms; see
+[managed companion](managed-companion.md) for routing and restrictions.

@@ -4,10 +4,10 @@ import {attachResolvedChatbusRelayServer} from '../relay/server';
 import {createNodeChatBus} from '../platforms/youtube/innertube';
 import {createCompanionRoomPool,resolveCompanionRoom,type StartRoom} from './rooms';
 import {connectStreamerbot} from '../platforms/streamerbot';
-import {validateCompanionStreamerbotConfig,type CompanionStreamerbotConfig} from './streamerbot-config';
+import {matchesStreamerbotRoom,validateCompanionStreamerbotConfig,type CompanionStreamerbotConfig} from './streamerbot-config';
 const startProvider=(streamerbot?:CompanionStreamerbotConfig):StartRoom=>async(room,signal,cb)=>{
  if(room.kind==='streamerbot'){
-  if(!streamerbot||room.channelName!==streamerbot.channelName)throw Error('Streamer.bot room not configured');
+  if(!streamerbot||!matchesStreamerbotRoom(streamerbot,room.platform,room.target))throw Error('Streamer.bot room not configured');
   // Legacy consumers may interpret missing origin as live. Do not relay
   // unlabelled or unauthenticated evidence onto a mixed-use event bus.
   return connectStreamerbot({...streamerbot,signal,

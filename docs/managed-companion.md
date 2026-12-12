@@ -51,7 +51,7 @@ only current connection state, and does not replay previously received
 events to later clients. No OAuth is routed through this service. Twitch
 continues to use the direct browser transport by default; the companion
 supports Kick, optional public YouTube InnerTube, optional TikTok, and
-explicitly configured Streamer.bot Twitch feeds (see below). Only Kick has
+explicitly configured Streamer.bot Twitch, Kick or YouTube feeds (see below). Only Kick has
 been verified live through the managed relay process.
 Provider errors and authorization requirements remain provider-specific.
 Do not assume TikTok signing is free or that unofficial public readers
@@ -138,12 +138,13 @@ provided. No new official API path or provider dependency.
 
 ## Optional Streamer.bot room — 2026-12-11
 
-A trusted native host may configure one Twitch room on its managed companion:
+A trusted native host may configure one Twitch, Kick or YouTube room per managed companion:
 
 ```ts
 const manager = createManagedCompanion({
   entry: installedCompanionPath,
   streamerbot: {
+    platform: 'twitch', // default when omitted; also 'kick' or 'youtube'
     channelName: 'your_twitch_login',
     channelId: '12345678', // optional additional identity check
     url: 'wss://your-trusted-streamerbot-host.example/',
@@ -164,11 +165,19 @@ is mandatory on this managed path.
 
 Authorized native relay clients continue to send the same v1 command:
 `{"type":"connect","platform":"twitch","target":"your_twitch_login"}`.
+For Kick, set platform to 'kick' and channelName to the broadcaster login
+(case-insensitive); the optional channelId pins the numeric account ID.
+For YouTube, set platform to 'youtube', channelName to a display label,
+channelId to the exact UC channel ID and videoId to the exact case-sensitive
+11-character broadcast ID. Relay requests use that videoId as target.
+
 The host selects the configured feed; clients cannot set endpoints or
-passwords. Other Twitch rooms are refused and the unconfigured companion
-still refuses Twitch. There is no fallback to another transport. The room
-pool shares a single upstream connection across subscribers and closes it
-when the last subscriber leaves.
+passwords. Only the exact platform and target match uses Streamer.bot.
+Other valid Kick and YouTube rooms continue to use their existing native
+transports. Other Twitch rooms are refused and the unconfigured companion
+still refuses Twitch. There is no fallback from a configured Streamer.bot
+room to another transport on failure. The room pool shares a single upstream
+connection across subscribers and closes it when the last subscriber leaves.
 
 Because some consumers interpret missing origin as live, this managed path
 only forwards events explicitly marked live by the authenticated adapter.
@@ -181,6 +190,8 @@ fixture, two authenticated native relay clients, single upstream
 subscription, room refusal, deduplication, live provenance, test/unlabelled
 filtering, continued delivery after one client leaves, final upstream
 teardown and child shutdown. No actual Streamer.bot instance or production
-Twitch account was exercised. Application configuration UI, native
-packaging, additional platform adapters and Timeline action integration
+account was exercised for any of these platforms. Kick and YouTube were also
+verified with separate actual child processes, two clients per room, exact
+route selection, explicit live-event filtering and final-subscriber teardown.
+Application configuration UI, native packaging and Timeline action integration
 remain separate work; no background service was installed.
