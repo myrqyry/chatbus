@@ -56,3 +56,48 @@ Verification: focused normalization and real local WebSocket server fixtures
 exercise the installed SDK, including authentication, modern payloads, lower-case
 discovery, numeric broadcaster IDs, refusal, reconnection and teardown. This
 is not verification against a running Streamer.bot instance or a Twitch account.
+
+## Optional Kick and YouTube library transports — 2026-12-11
+
+The same direct library entrypoint now accepts an explicit platform (default
+Twitch). Kick uses the configured broadcaster login and optionally a pinned
+numeric broadcaster ID. YouTube requires both the exact broadcaster channel ID
+and the exact case-sensitive video ID; channelName is a display label.
+
+```ts
+connectStreamerbot({
+  platform: 'kick',
+  channelName: 'your_kick_login',
+  password: streamerbotPassword,
+  onEvent,
+});
+connectStreamerbot({
+  platform: 'youtube',
+  channelName: 'Your channel',
+  channelId: 'UC1234567890123456789012',
+  videoId: 'AbCdEfGhI12',
+  password: streamerbotPassword,
+  onEvent,
+});
+```
+
+Kick supports chat/replies, follow, subscription, resubscription, individual
+gift subscription. YouTube supports chat, Super Chat (exact integer micros),
+membership, ban and timeout. YouTube requires both broadcast and broadcaster
+IDs in each payload; data retains the video ID separately from channel ID.
+Kick's documented events lack room IDs: verify the broadcaster at handshake,
+pin its identity across reconnects, and retire the connection on broadcaster
+authentication or chat disconnect events. This is not a substitute for a
+per-event room identity. No undocumented numeric role mappings or guessed
+moderation payloads. Kick follows lack an explicit test flag, so remain
+unlabelled observations, not authenticated live evidence. New platform native
+artwork, message deletions, additional events, managed companion routing and
+application settings are not implemented in this pass. Do not replace the
+native moderation-capable transports with these partial feeds.
+
+Source contracts: Streamer.bot's documented [requests](https://docs.streamer.bot/api/websocket/requests),
+[Kick events](https://docs.streamer.bot/api/websocket/events/kick) and
+[YouTube events](https://docs.streamer.bot/api/websocket/events/youtube).
+Tested with the official SDK against a controlled local WebSocket server,
+not a live Streamer.bot instance. The existing companion remains Twitch-only
+for Streamer.bot.

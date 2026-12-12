@@ -1,7 +1,10 @@
 import type { ChatEvent, ChatUser, NativeEmoteSpan, ParseMessageOptions } from '../../types/chat';
+import { normalizeOtherStreamerbotEvent } from './other-platforms';
 import { parseMessageFragments } from '../../messages/parse';
 
 export interface StreamerbotRoom extends Pick<ParseMessageOptions, 'emotes'> {
+  platform?: 'twitch' | 'kick' | 'youtube';
+  videoId?: string;
   channelName: string;
   channelId: string;
 }
@@ -45,6 +48,7 @@ export const TWITCH_EVENTS = [
 /** Pure normalization. Room context comes from the caller's verified broadcaster;
  * neither a parser nor an unauthenticated feed can assert live provenance. */
 export function normalizeStreamerbotEvent(raw: unknown, room: StreamerbotRoom): ChatEvent | null {
+  if (room.platform === 'kick' || room.platform === 'youtube') return normalizeOtherStreamerbotEvent(raw, room);
   const envelope = obj(raw), event = obj(envelope?.event), data = obj(envelope?.data);
   if (event?.source !== 'Twitch' || !data || !room.channelId || !room.channelName) return null;
   const type = str(event.type);
