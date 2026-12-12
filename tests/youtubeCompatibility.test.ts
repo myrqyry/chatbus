@@ -62,3 +62,47 @@ describe('YouTube compatibility output',()=>{
   }finally{connection.close();}
  });
 });
+
+it('projects verified YouTube paid events, membership and moderation without invented fields',async()=>{
+ const row=(id:string,type:string,details:object)=>({...item(id),snippet:{...item(id).snippet,type,...details}});
+ const paid={amountMicros:'1250000',currency:'USD',amountDisplayString:'$1.25',tier:2};
+ const target={channelId:'target',displayName:'Target'};
+ const items=[
+  row('super','superChatEvent',{superChatDetails:{...paid,userComment:'thanks'}}),
+  row('sticker','superStickerEvent',{superStickerDetails:{...paid,superStickerMetadata:{stickerId:'s1',altText:'Hi',language:'en'}}}),
+  row('member','newSponsorEvent',{newSponsorDetails:{memberLevelName:'Gold',isUpgrade:false}}),
+  row('milestone','memberMilestoneChatEvent',{memberMilestoneChatDetails:{memberLevelName:'Gold',memberMonth:12,userComment:'year!'}}),
+  row('ban','userBannedEvent',{userBannedDetails:{banType:'permanent',bannedUserDetails:target}}),
+  row('timeout','userBannedEvent',{userBannedDetails:{banType:'temporary',banDurationSeconds:'300',bannedUserDetails:target}}),
+  row('bad-amount','superChatEvent',{superChatDetails:{...paid,amountMicros:'9007199254740993'}}),
+  row('bad-ban','userBannedEvent',{userBannedDetails:{banType:'unknown',bannedUserDetails:target}}),
+  row('bad-timeout','userBannedEvent',{userBannedDetails:{banType:'temporary',banDurationSeconds:'0',bannedUserDetails:target}}),
+  row('jewels','giftEvent',{giftEventDetails:{giftMetadata:{jewelsAmount:10}}}),
+ ];
+ let pages=0;
+ vi.stubGlobal('fetch',vi.fn(async(input:RequestInfo|URL)=>{
+  const url=new URL(String(input));
+  if(url.pathname.endsWith('/videos'))return response({items:[video]});
+  return response(++pages===1?{nextPageToken:'next',pollingIntervalMillis:100,items:[row('history','superChatEvent',{superChatDetails:paid})]}:{items,offlineAt:'2026-12-11T12:01:00Z'});
+ }));
+ const server=await createStreamerbotCompatibilityServer({room,password,port:0});
+ const client=new StreamerbotClient({host:'127.0.0.1',port:server.port,password,immediate:false,autoReconnect:false,logger:null});
+ const received:any[]=[];
+ let connection:Awaited<ReturnType<typeof connectYouTubeChat>>|undefined;
+ try{
+  const types=['SuperChat','SuperSticker','NewSponsor','MemberMileStone','UserBanned','UserTimedout'] as const;
+  for(const type of types)client.on('YouTube.'+type as any,p=>received.push(p));
+  await client.connect();await vi.waitFor(()=>expect(client.authenticated).toBe(true));
+  await client.request({request:"Subscribe",events:{YouTube:[...types]}});
+  connection=await connectYouTubeChat({videoId,apiKey:'fixture',onEvent:e=>server.publish(e)});
+  await vi.waitFor(()=>expect(received.map(p=>p.event.type)).toEqual(types));
+  expect(received[0].data).toMatchObject({eventId:'super',microAmount:1250000,decimalAmount:1.25,currencyCode:'USD',message:'thanks',tier:2});
+  expect(received[1].data).toMatchObject({sticker:{id:'s1',alternativeText:'Hi',language:'en'}});
+  expect(received[1].data.sticker.imageUrl).toBeUndefined();
+  expect(received[2].data).toMatchObject({levelName:'Gold',isUpgrade:false});
+  expect(received[3].data).toMatchObject({levelName:'Gold',months:12,message:'year!'});
+  expect(received[4].data).toMatchObject({targetUser:{id:'target'},moderator:{id:'viewer'}});
+  expect(received[5].data).toMatchObject({duration:300,targetUser:{id:'target'}});
+  for(const p of received)expect(p.data.broadcast).toEqual({id:videoId,channelId,liveChatId});
+ }finally{connection?.close();await client.disconnect();await server.close();}
+});

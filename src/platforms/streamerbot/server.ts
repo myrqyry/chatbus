@@ -13,7 +13,7 @@ export interface CompatibilityOptions {
 }
 const twitchEvents = ['ChatMessage','ChatMessageDeleted','UserBanned','UserTimedOut','Follow','Sub','ReSub','GiftSub','Cheer','Raid','RewardRedemption'] as const;
 const kickEvents = ['ChatMessage'] as const;
-const youtubeEvents = ['Message'] as const;
+const youtubeEvents = ['Message','SuperChat','SuperSticker','NewSponsor','MemberMileStone','UserBanned','UserTimedout'] as const;
 const sha = (value: string) => createHash('sha256').update(value).digest('base64');
 const record = (value: unknown): Record<string,unknown> | undefined =>
   value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string,unknown> : undefined;
@@ -33,18 +33,57 @@ function iso(value:unknown):string|undefined {
 export function projectCompatibilityEvent(event: ChatEvent, room: CompatibilityRoom):CompatibilityFrame|null {
   const platform=room.platform??'twitch';
   if(platform==='youtube'){
-    const evidence=record(record(event.data)?.youtubeBroadcast),m=event.message,u=m?.user;
-    const user=projectUser(u,'youtube');
-    if(event.origin!=='live'||event.platform!=='youtube'||event.type!=='message'||event.channelId!==room.channelId||
+    const data=record(event.data),evidence=record(data?.youtubeBroadcast),m=event.message;
+    if(event.origin!=='live'||event.platform!=='youtube'||event.channelId!==room.channelId||
        !evidence||evidence.videoId!==room.videoId||evidence.channelId!==room.channelId||!validText(evidence.liveChatId,512)||
-       !validText(event.id,256)||!m||m.id!==event.id||m.platform!=='youtube'||m.channelId!==room.channelId||
-       !u||!user||!validText(m.text,8192)||m.source||(event.user&&(event.user.id!==u.id||event.user.platform!=='youtube'))||
-       !Number.isSafeInteger(event.timestamp)||event.timestamp<0||event.timestamp>8640000000000000)return null;
+       !validText(event.id,256)||!Number.isSafeInteger(event.timestamp)||event.timestamp<0||event.timestamp>8640000000000000)return null;
+    if(m&&(m.id!==event.id||m.platform!=='youtube'||m.channelId!==room.channelId||m.source||
+       m.user.platform!=='youtube'||(event.user&&(event.user.id!==m.user.id||event.user.platform!=='youtube'))))return null;
     const timeStamp=new Date(event.timestamp).toISOString();
-    return {timeStamp,event:{source:'YouTube',type:'Message'},data:{eventId:event.id,message:m.text,publishedAt:timeStamp,
-      broadcast:{id:room.videoId,channelId:room.channelId,liveChatId:evidence.liveChatId},
-      user:{id:user.id,name:user.name,type:'youtube',isOwner:u.roles?.includes('owner'),isModerator:u.roles?.includes('moderator'),
-        isSponsor:u.roles?.includes('member'),isVerified:u.roles?.includes('verified')},isTest:false}};
+    const frame=(type:string,fields:Record<string,unknown>):CompatibilityFrame=>({timeStamp,event:{source:'YouTube',type},
+      data:{eventId:event.id,publishedAt:timeStamp,broadcast:{id:room.videoId,channelId:room.channelId,liveChatId:evidence.liveChatId},isTest:false,...fields}});
+    const userFields=(u:ChatEvent['user'])=>{
+      const user=projectUser(u,'youtube');
+      return user&&u?{id:user.id,name:user.name,type:'youtube',isOwner:u.roles?.includes('owner'),isModerator:u.roles?.includes('moderator'),
+        isSponsor:u.roles?.includes('member'),isVerified:u.roles?.includes('verified')}:null;
+    };
+    const user=userFields(event.user??m?.user);
+    if(!user)return null;
+    const optional=(v:unknown,max=8192)=>validText(v,max)?v:undefined;
+    const positive=(v:unknown):number|undefined=>{
+      const n=typeof v==='string'&&/^\d{1,16}$/.test(v)?Number(v):v;
+      return typeof n==='number'&&Number.isSafeInteger(n)&&n>0?n:undefined;
+    };
+    if(event.type==='message')return m&&validText(m.text,8192)?frame('Message',{user,message:m.text}):null;
+    if(event.type==='donation'&&(data?.kind==='super-chat'||data?.kind==='super-sticker')){
+      const microAmount=positive(data.amountMicros),tier=positive(data.tier);
+      if(!microAmount||!tier||tier>2147483647||typeof data.currency!=='string'||! /^[A-Z]{3}$/.test(data.currency))return null;
+      const paid={user,microAmount,decimalAmount:microAmount/1000000,currencyCode:data.currency,amount:optional(data.amountDisplayString,128),tier};
+      if(data.kind==='super-chat')return frame('SuperChat',{...paid,message:optional(data.userComment)});
+      const sticker=record(data.superStickerMetadata);
+      if(!validText(sticker?.stickerId,256))return null;
+      return frame('SuperSticker',{...paid,sticker:{id:sticker.stickerId,alternativeText:optional(sticker.altText,256),language:optional(sticker.language,32)}});
+    }
+    if(event.type==='subscription'&&data?.kind==='new-member'){
+      if(typeof data.isUpgrade!=='boolean')return null;
+      return frame('NewSponsor',{user,levelName:optional(data.memberLevelName,256),isUpgrade:data.isUpgrade});
+    }
+    if(event.type==='subscription'&&data?.kind==='member-milestone'){
+      const months=positive(data.memberMonth);
+      if(!months||months>2147483647)return null;
+      return frame('MemberMileStone',{user,levelName:optional(data.memberLevelName,256),months,message:optional(data.userComment)});
+    }
+    if(event.type==='user-ban'||event.type==='user-timeout'){
+      const moderator=record(data?.moderator);
+      const mod=moderator?.platform==='youtube'&&validText(moderator.id,128)&&validText(moderator.username,128)&&moderator.id!==user.id
+        ?{id:moderator.id,name:optional(moderator.displayName,256)??moderator.username,type:'youtube'}:null;
+      if(event.type==='user-ban'&&data?.banType==='permanent')return frame('UserBanned',{targetUser:user,moderator:mod});
+      if(event.type==='user-timeout'&&data?.banType==='temporary'){
+        const duration=positive(data.durationSeconds);
+        if(duration&&duration<=2147483647)return frame('UserTimedout',{targetUser:user,moderator:mod,duration});
+      }
+    }
+    return null;
   }
   if(event.origin!=='live'||event.platform!==platform||event.channelName!==room.channelName||
      event.channelId!==room.channelId||!Number.isSafeInteger(event.timestamp)||event.timestamp<0||

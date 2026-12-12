@@ -176,6 +176,7 @@ export function normalizeYouTubeLiveChatMessage(
       user: bannedUser,
       data: {
         banType: banned?.banType,
+        ...(user?.id && user.id !== bannedUser?.id ? { moderator: { platform: user.platform, id: user.id, username: user.username, displayName: user.displayName, roles: user.roles } } : {}),
         durationSeconds: banned?.banDurationSeconds,
       },
     };
