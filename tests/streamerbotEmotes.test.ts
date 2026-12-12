@@ -25,12 +25,13 @@ it('exports exact UTF-16 inclusive offsets and zero-width parts through the offi
   server.publish(event('😀 Kappa  Hat Cat Kappa Bad'));
   await vi.waitFor(()=>expect(received).toHaveLength(1));
   const data=received[0].data;
-  expect(data.emotes).toEqual([
+  expect(data.emotes).toMatchObject([
    {Name:'Kappa',Type:'twitch',StartIndex:3,EndIndex:7,ImageUrl:base.url},
    {Name:'Hat',Type:'7tv',StartIndex:10,EndIndex:12,ImageUrl:hat.url},
    {Name:'Cat',Type:'ffz',StartIndex:14,EndIndex:16,ImageUrl:cat.url},
    {Name:'Kappa',Type:'twitch',StartIndex:18,EndIndex:22,ImageUrl:base.url},
   ]);
+  for(const e of data.emotes)expect(e).toMatchObject({name:e.Name,type:e.Type,startIndex:e.StartIndex,endIndex:e.EndIndex,imageUrl:e.ImageUrl});
   expect(data.parts.map((p:any)=>p.text).join('')).toBe(data.text);
   expect(data.parts.find((p:any)=>p.text==='Hat')).toMatchObject({type:'emote',source:'7tv',zeroWidth:true,imageUrl:hat.url});
   expect(JSON.stringify(data)).not.toContain('example.invalid');

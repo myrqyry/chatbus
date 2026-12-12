@@ -268,3 +268,9 @@ negotiation or mixed schema payloads. Authentication, exact room,
 live provenance and deduplication checks remain unchanged. Tests use
 the official SDK and round-trip the nested chat through the native adapter;
 an independent older widget has not yet been qualified.
+
+Modern Twitch emote spans expose both Pascal-case and identical camel-case
+fields. The latter are consumed by existing widgets such as Remote
+Streamerbot Chat and match the pinned SDK type. Both spellings refer to
+the same validated offsets and CDN URL; the frame-size fallback includes
+the extra aliases.

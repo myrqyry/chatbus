@@ -81,5 +81,9 @@ export function compatibilityMessageParts(message:ChatMessage,platform:Platform)
   const {parts,emotes}=projectMessageEmotes(message,platform);
   if(platform==='kick')return {parts};
   if(platform==='youtube')return {parts,emotes};
-  return {parts,emotes:emotes.map(e=>({Name:e.name,Type:e.type,StartIndex:e.startIndex,EndIndex:e.endIndex,ImageUrl:e.imageUrl}))};
+  // Modern Twitch documentation uses Pascal case; independent widgets
+  // also consume the pinned SDK's camel-case names. Keep exact aliases
+  // of the same validated span, not alternative positions or assets.
+  const aliases={parts,emotes:emotes.map(e=>({...e,Name:e.name,Type:e.type,StartIndex:e.startIndex,EndIndex:e.endIndex,ImageUrl:e.imageUrl}))};
+  return Buffer.byteLength(JSON.stringify(aliases))<=32000?aliases:{parts:[{type:'text',text:message.text}],emotes:[]};
 }
