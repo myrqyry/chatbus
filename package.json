@@ -17,6 +17,7 @@
     "./kick-artwork": "./src/platforms/kick/role-svg.ts",
     "./streamlabs": "./src/platforms/streamlabs/index.ts",
     "./streamerbot": "./src/platforms/streamerbot/index.ts",
+    "./streamerbot-server": "./src/platforms/streamerbot/server.ts",
     "./youtube-innertube": "./src/platforms/youtube/innertube.ts",
     "./relay": "./src/relay/index.ts",
     "./server": "./src/relay/server.ts",

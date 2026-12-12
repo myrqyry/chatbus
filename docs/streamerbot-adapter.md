@@ -137,3 +137,33 @@ automation are not supported by this pipe. Timeline's isolated OBS32
 probe exercises the actual bundled child and official SDK against a
 controlled authenticated WebSocket fixture; no production account is
 involved.
+
+## Read-only compatibility server (native producers to existing widgets)
+
+The Node-only `@myrqyry/chatbus/streamerbot-server` entry exposes
+`createStreamerbotCompatibilityServer({room,password,port,origins})`.
+It listens only on IPv4 loopback and requires authentication for all
+requests. The trusted owner calls `publish(event)` with normalized
+Chatbus events from its existing source; subscribing clients cannot
+select rooms, submit events, send chat, invoke OBS actions or modify state.
+
+Initial supported event: modern Twitch.ChatMessage with an explicit
+live origin, exact configured broadcaster login/ID, and consistent
+message identity. Shared-chat source metadata, test/replay/unknown
+origin, missing identities, and duplicate message IDs are refused.
+Raw provider data is never forwarded. Unknown optional traits and roles
+are omitted; emote, legacy payload, moderation and other platform/event
+parity are not yet implemented.
+
+Discovery advertises the implemented events only. Hello, Authenticate,
+GetInfo, GetEvents, Subscribe and UnSubscribe implement a small documented
+protocol subset. GetEvents uses Pascal-case categories for compatibility
+with the official SDK's case-sensitive discovery. The advertised
+1.0.7 version denotes the target wire schema, not a Streamer.bot release;
+the instance identifies itself as Chatbus Compatibility. All other
+requests receive an error. Browser origins must be explicitly allowed;
+native clients still need the password. No public listener or HTTP API.
+
+The official SDK is used as a real WebSocket client in regression tests.
+See the upstream [request reference](https://docs.streamer.bot/api/websocket/requests)
+and [modern chat schema](https://docs.streamer.bot/api/websocket/events/twitch/chat-message).
