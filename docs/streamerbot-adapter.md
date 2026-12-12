@@ -253,3 +253,18 @@ See [Twitch](https://docs.streamer.bot/api/websocket/events/twitch/chat-message)
 [Kick](https://docs.streamer.bot/api/websocket/events/kick/chat-message)
 and [YouTube](https://docs.streamer.bot/api/websocket/events/youtube/message)
 chat schemas.
+
+### Legacy Twitch widget mode
+
+Set the host-owned server option `payloadSchema: 'legacy-twitch'` to
+target the pre-1.0.7 nested Twitch chat shape. The default is `modern`.
+Legacy mode is Twitch-only and advertises only ChatMessage,
+ChatMessageDeleted and Follow, with the nested message, camel-case
+emote array and legacy deletion/follow field names documented by the
+pinned SDK. Unknown role numbers, subscription tenure and deleted message
+text are omitted. The advertised version 1.0.6 describes the target wire
+schema, not a Streamer.bot installation. No automatic per-client schema
+negotiation or mixed schema payloads. Authentication, exact room,
+live provenance and deduplication checks remain unchanged. Tests use
+the official SDK and round-trip the nested chat through the native adapter;
+an independent older widget has not yet been qualified.

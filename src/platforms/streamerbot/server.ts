@@ -2,17 +2,20 @@ import { createServer } from 'node:http';
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { WebSocket, WebSocketServer } from 'ws';
 import type { ChatEvent } from '../../types/chat';
-import { compatibilityMessageParts } from './project-emotes';
+import { compatibilityMessageParts, projectMessageEmotes } from './project-emotes';
 
 export interface CompatibilityRoom { platform?: "twitch" | "kick" | "youtube"; channelName: string; channelId: string; videoId?: string }
 export interface CompatibilityOptions {
   room: CompatibilityRoom;
   password: string;
   port?: number;
+  /** Host-selected wire schema; legacy support is intentionally Twitch-only. */
+  payloadSchema?: "modern" | "legacy-twitch";
   /** Exact trusted browser origins only. Native clients need no Origin header. */
   origins?: readonly string[];
 }
 const twitchEvents = ['ChatMessage','ChatMessageDeleted','UserBanned','UserTimedOut','Follow','Sub','ReSub','GiftSub','Cheer','Raid','RewardRedemption'] as const;
+const legacyTwitchEvents = ['ChatMessage','ChatMessageDeleted','Follow'] as const;
 const kickEvents = ['ChatMessage','Follow','Subscription','Resubscription','GiftSubscription','MassGiftSubscription'] as const;
 const youtubeEvents = ['Message','SuperChat','SuperSticker','NewSponsor','MemberMileStone','UserBanned','UserTimedout','MembershipGift','GiftMembershipReceived'] as const;
 const sha = (value: string) => createHash('sha256').update(value).digest('base64');
@@ -235,11 +238,49 @@ export function projectCompatibilityEvent(event: ChatEvent, room: CompatibilityR
   return null;
 }
 
+// Transform only an already-admitted modern projection. Do not infer role
+// numbers, subscription tenure, deletion text or other absent provider facts.
+function projectLegacyTwitch(frame:CompatibilityFrame,event:ChatEvent,room:CompatibilityRoom):CompatibilityFrame|null{
+  if(frame.event.source!=='Twitch')return null;
+  const d=frame.data;
+  const user=record(d.user);
+  let data:Record<string,unknown>;
+  switch(frame.event.type){
+    case 'ChatMessage':{
+      if(!user||!event.message)return null;
+      const m=event.message,meta=record(d.meta);
+      const {emotes}=projectMessageEmotes(m,'twitch');
+      data={message:{
+        msgId:d.messageId,userId:user.id,username:user.login,displayName:user.name,
+        channel:room.channelName,message:d.text,subscriber:user.subscribed,color:user.color,
+        isHighlighted:meta?.isHighlighted,firstMessage:meta?.firstMessage,
+        isAnonymous:false,isReply:d.isReply,isTest:false,emotes,
+      }};
+      break;
+    }
+    case 'ChatMessageDeleted':{
+      const input=record(event.data);
+      data={targetMessageId:d.messageId,userName:validText(input?.targetUsername,128)?input.targetUsername:undefined,isTest:false};
+      break;
+    }
+    case 'Follow':{
+      const actor=record(d.targetUser)??user;
+      if(!actor)return null;
+      data={user_id:actor.id,user_login:actor.login,user_name:actor.name,followed_at:d.followedAt};
+      break;
+    }
+    default:return null;
+  }
+  return {...frame,data};
+}
+
 export async function createStreamerbotCompatibilityServer(options: CompatibilityOptions) {
   const room = {...options.room,platform:options.room.platform??'twitch',channelName:options.room.platform==='youtube'?options.room.channelName.trim():options.room.channelName.trim().toLowerCase()};
   if(room.platform!=='twitch'&&room.platform!=='kick'&&room.platform!=='youtube')throw Error('Unsupported compatibility platform');
+  const schema=options.payloadSchema??'modern';
+  if(schema!=='modern'&&schema!=='legacy-twitch'||schema==='legacy-twitch'&&room.platform!=='twitch')throw Error('Unsupported compatibility payload schema');
   const source=room.platform==='twitch'?'Twitch':room.platform==='kick'?'Kick':'YouTube';
-  const supported:readonly string[]=room.platform==='twitch'?twitchEvents:room.platform==='kick'?kickEvents:youtubeEvents;
+  const supported:readonly string[]=schema==='legacy-twitch'?legacyTwitchEvents:room.platform==='twitch'?twitchEvents:room.platform==='kick'?kickEvents:youtubeEvents;
   const validRoom=room.platform==='youtube'
     ?validText(room.channelName,256)&&/^UC[A-Za-z0-9_-]{22}$/.test(room.channelId)&&typeof room.videoId==='string'&&/^[A-Za-z0-9_-]{11}$/.test(room.videoId)
     : (room.platform==='twitch'?/^[a-z0-9_]{1,25}$/:/^[a-z0-9_-]{1,100}$/).test(room.channelName)&&/^\d{1,32}$/.test(room.channelId)&&room.videoId===undefined;
@@ -256,7 +297,7 @@ export async function createStreamerbotCompatibilityServer(options: Compatibilit
   server.headersTimeout=5000;
   const wss=new WebSocketServer({noServer:true,maxPayload:16384,perMessageDeflate:false});
   let port=0,closed=false;
-  const info={instanceId:randomUUID(),name:'Chatbus Compatibility',version:'1.0.7',source:'websocketServer',
+  const info={instanceId:randomUUID(),name:'Chatbus Compatibility',version:schema==='legacy-twitch'?'1.0.6':'1.0.7',payloadSchema:schema,source:'websocketServer',
     os:process.platform,mode:'headless',implementation:'chatbus-read-only'};
   type Session={authenticated:boolean;subscriptions:Set<string>;timer:ReturnType<typeof setTimeout>;count:number;window:number};
   const sessions=new Map<WebSocket,Session>();
@@ -331,8 +372,10 @@ export async function createStreamerbotCompatibilityServer(options: Compatibilit
       if(!frame)return;
       const key=frame.event.type+':'+(frame.event.type==='ChatMessageDeleted'?frame.data.messageId:frame.event.type==='RewardRedemption'?frame.data.redemptionId:event.id);
       if(seen.has(key))return;
+      const output=schema==='legacy-twitch'?projectLegacyTwitch(frame,event,room):frame;
+      if(!output)return;
       seen.add(key);if(seen.size>4096)seen.delete(seen.values().next().value!);
-      for(const [ws,s] of sessions)if(s.authenticated&&s.subscriptions.has(frame.event.type))send(ws,frame);
+      for(const [ws,s] of sessions)if(s.authenticated&&s.subscriptions.has(frame.event.type))send(ws,output);
     },
     close:()=>closing??=new Promise<void>(resolve=>{
       closed=true;for(const ws of sessions.keys())ws.terminate();wss.close();

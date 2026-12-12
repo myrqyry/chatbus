@@ -156,3 +156,35 @@ it('projects native Twitch alert evidence through the official SDK without inven
   expect(received[5].data.counter).toBeUndefined();
  }finally{await client.disconnect();await server.close();}
 });
+
+it('offers an explicit legacy Twitch schema without changing the modern default or exporting unknown fields',async()=>{
+ const {parseMessageFragments}=await import('../src/messages/parse');
+ const {normalizeStreamerbotEvent}=await import('../src/platforms/streamerbot/normalize');
+ const server=await createStreamerbotCompatibilityServer({room,password,port:0,payloadSchema:'legacy-twitch'});
+ const client=new StreamerbotClient({host:'127.0.0.1',port:server.port,password,immediate:false,autoReconnect:false,logger:null});
+ const received:any[]=[];
+ try{
+  for(const type of ['ChatMessage','ChatMessageDeleted','Follow'] as const)client.on('Twitch.'+type as any,p=>received.push(p));
+  await client.connect();await vi.waitFor(()=>expect(client.authenticated).toBe(true));
+  expect((await client.getEvents()).events).toEqual({Twitch:['ChatMessage','ChatMessageDeleted','Follow']});
+  await expect(client.request({request:'Subscribe',events:{Twitch:['Sub']}})).rejects.toThrow();
+  await client.subscribe({Twitch:['ChatMessage','ChatMessageDeleted','Follow']});
+  const rich={...message,text:'😀 Kappa',fragments:parseMessageFragments('😀 Kappa',{nativeEmotes:[{id:'25',start:3,end:7,provider:'twitch'}]})};
+  server.publish({...event,origin:'replay',message:rich});
+  server.publish({...event,channelId:'99',message:rich});
+  server.publish({...event,message:rich});server.publish({...event,message:rich});
+  server.publish({...event,type:'message-delete',message:undefined,data:{messageId:'m1',targetUsername:'alice'}});
+  server.publish({...event,type:'follow',id:'follow',message:undefined,data:{followedAt:'2026-01-02T03:04:05Z'}});
+  await vi.waitFor(()=>expect(received.map(p=>p.event.type)).toEqual(['ChatMessage','ChatMessageDeleted','Follow']));
+  expect(received[0].data).toMatchObject({message:{msgId:'m1',userId:'123',username:'alice',displayName:'Alice',channel:'example',message:'😀 Kappa',subscriber:true,isTest:false,emotes:[{name:'Kappa',type:'twitch',startIndex:3,endIndex:7,imageUrl:'https://static-cdn.jtvnw.net/emoticons/v2/25/default/dark/3.0'}]}});
+  expect(received[0].data.broadcaster).toBeUndefined();
+  expect(received[0].data.message.role).toBeUndefined();
+  expect(received[0].data.message.monthsSubscribed).toBeUndefined();
+  expect(received[1].data).toMatchObject({targetMessageId:'m1',userName:'alice',isTest:false});
+  expect(received[2].data).toMatchObject({user_id:'123',user_login:'alice',followed_at:'2026-01-02T03:04:05.000Z'});
+  const roundtrip=normalizeStreamerbotEvent(received[0],room);
+  expect(roundtrip?.message?.fragments).toMatchObject([{type:'text',text:'😀 '},{type:'emote',emote:{id:'25'}}]);
+  expect(JSON.stringify(received)).not.toContain('never-forward');
+ }finally{await client.disconnect();await server.close();}
+ await expect(createStreamerbotCompatibilityServer({room:{...room,platform:'kick'},password,port:0,payloadSchema:'legacy-twitch'})).rejects.toThrow();
+});
