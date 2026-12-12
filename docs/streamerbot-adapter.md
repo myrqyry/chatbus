@@ -159,7 +159,7 @@ require a positive known duration. Kick channelId is the native Chatbus
 channel identity (not an assumed Streamer.bot account ID). Shared-chat source metadata, test/replay/unknown
 origin, missing identities, and duplicate message IDs are refused.
 Raw provider data is never forwarded. Unknown optional traits and roles
-are omitted; emote, legacy payload and remaining event parity are not yet implemented.
+are omitted; legacy payload and remaining event parity are not yet implemented.
 YouTube.Message, SuperChat, SuperSticker, NewSponsor, MemberMileStone, UserBanned, UserTimedout, MembershipGift and GiftMembershipReceived are supported only from the official Data API connector
 when the video lookup returns an exact video ID, valid channel ID and
 active live chat ID and the message resource independently matches that
@@ -232,3 +232,24 @@ later copies of the removed message within the bounded deduplication window.
 References: [MembershipGift](https://docs.streamer.bot/api/websocket/events/youtube/membership-gift),
 [GiftMembershipReceived](https://docs.streamer.bot/api/websocket/events/youtube/gift-membership-received),
 [MessageDeleted](https://docs.streamer.bot/api/websocket/events/youtube/message-deleted).
+
+### Chat emote output
+
+Twitch and YouTube chat output includes their documented positional emote
+arrays (Pascal-case and camel-case respectively), using inclusive UTF-16
+offsets. Twitch, Kick and YouTube also include ordered text/emote parts.
+The projector uses normalized fragments and recovers whitespace between
+layered emotes from the original text. It does not re-identify emotes by
+globally searching their names. Native Twitch/Kick/YouTube CDN assets and
+7TV, BTTV and FFZ assets are supported where already present in the
+normalized feed. Provider names are carried in the schema's string
+source/type fields; exact vendor-specific labels and widget interpretation
+have not been verified against a production Streamer.bot instance.
+Zero-width layers are represented in parts; hidden modifiers, unsupported
+assets and media remain literal text. Ambiguous fragment alignment or
+oversized projections fall back to text rather than corrupting positions.
+No new provider fetch, catalog request or image proxy is introduced.
+See [Twitch](https://docs.streamer.bot/api/websocket/events/twitch/chat-message),
+[Kick](https://docs.streamer.bot/api/websocket/events/kick/chat-message)
+and [YouTube](https://docs.streamer.bot/api/websocket/events/youtube/message)
+chat schemas.

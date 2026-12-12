@@ -2,6 +2,7 @@ import { createServer } from 'node:http';
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { WebSocket, WebSocketServer } from 'ws';
 import type { ChatEvent } from '../../types/chat';
+import { compatibilityMessageParts } from './project-emotes';
 
 export interface CompatibilityRoom { platform?: "twitch" | "kick" | "youtube"; channelName: string; channelId: string; videoId?: string }
 export interface CompatibilityOptions {
@@ -54,7 +55,7 @@ export function projectCompatibilityEvent(event: ChatEvent, room: CompatibilityR
       const n=typeof v==='string'&&/^\d{1,16}$/.test(v)?Number(v):v;
       return typeof n==='number'&&Number.isSafeInteger(n)&&n>0?n:undefined;
     };
-    if(event.type==='message')return m&&validText(m.text,8192)?frame('Message',{user,message:m.text}):null;
+    if(event.type==='message')return m&&validText(m.text,8192)?frame('Message',{user,message:m.text,...compatibilityMessageParts(m,'youtube')}):null;
     if(event.type==='donation'&&(data?.kind==='super-chat'||data?.kind==='super-sticker')){
       const microAmount=positive(data.amountMicros),tier=positive(data.tier);
       if(!microAmount||!tier||tier>2147483647||typeof data.currency!=='string'||! /^[A-Z]{3}$/.test(data.currency))return null;
@@ -113,12 +114,12 @@ export function projectCompatibilityEvent(event: ChatEvent, room: CompatibilityR
     if(platform==='kick'){
       const sender=m.reply?.parentUserId&&m.reply.parentUsername?{
         id:m.reply.parentUserId,login:m.reply.parentUsername,name:m.reply.parentDisplayName,type:'kick'}:undefined;
-      return frame('ChatMessage',{messageId:m.id,text:m.text,user:{...user,color,isSubscribed:u.roles?.includes('subscriber')},
+      return frame('ChatMessage',{messageId:m.id,text:m.text,...compatibilityMessageParts(m,'kick'),user:{...user,color,isSubscribed:u.roles?.includes('subscriber')},
         isAnonymous:false,isReply:!!m.replyToMessageId,FirstMessage:m.traits?.firstMessage,
         reply:m.replyToMessageId?{messageId:m.replyToMessageId,content:m.reply?.parentMessageBody,sender}:null});
     }
     return frame('ChatMessage',{...base,user:{...user,color,subscribed:u.roles?.includes('subscriber')},
-      messageId:m.id,text:m.text,anonymous:false,isReply:!!m.replyToMessageId,
+      messageId:m.id,text:m.text,...compatibilityMessageParts(m,'twitch'),anonymous:false,isReply:!!m.replyToMessageId,
       reply:m.replyToMessageId?{msgId:m.replyToMessageId,userId:m.reply?.parentUserId,userLogin:m.reply?.parentUsername}:null,
       meta:{isTest:false,firstMessage:m.traits?.firstMessage,isHighlighted:m.traits?.highlighted}});
   }
