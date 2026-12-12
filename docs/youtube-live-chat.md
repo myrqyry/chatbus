@@ -132,3 +132,5 @@ if enabled, is emitted with replay provenance rather than live.
 
 See the [videos resource](https://developers.google.com/youtube/data/reference/rest/v3/videos)
 and [liveChatMessages resource](https://developers.google.com/youtube/data/reference/rest/v3/liveChatMessages).
+
+A tombstone has its own deduplication identity, even if it shares the original message ID. Within the bounded seen-event window, a tombstone prevents later copies of the deleted message from resurfacing.

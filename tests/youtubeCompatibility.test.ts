@@ -106,3 +106,35 @@ it('projects verified YouTube paid events, membership and moderation without inv
   for(const p of received)expect(p.data.broadcast).toEqual({id:videoId,channelId,liveChatId});
  }finally{connection?.close();await client.disconnect();await server.close();}
 });
+
+it('exports membership purchases and receipt identities separately; retains same-ID deletion evidence',async()=>{
+ const row=(id:string,type:string,details:object)=>({...item(id),snippet:{...item(id).snippet,type,...details}});
+ const gifterChannelId='UCabcdefghijklmnopqrstuv';
+ const gift=row('purchase','membershipGiftingEvent',{membershipGiftingDetails:{giftMembershipsCount:5,giftMembershipsLevelName:'Gold'}});
+ const receipt=row('receipt','giftMembershipReceivedEvent',{giftMembershipReceivedDetails:{memberLevelName:'Gold',gifterChannelId,associatedMembershipGiftingMessageId:'purchase'}});
+ const tombstone={id:'original',snippet:{type:'tombstone',liveChatId,publishedAt:'2026-12-11T12:00:00Z',authorChannelId:'viewer'}};
+ let pages=0;
+ vi.stubGlobal('fetch',vi.fn(async(input:RequestInfo|URL)=>{
+  if(new URL(String(input)).pathname.endsWith('/videos'))return response({items:[video]});
+  return response(++pages===1?{nextPageToken:'next',pollingIntervalMillis:100,items:[item('original'),gift]}:
+    {offlineAt:'2026-12-11T12:01:00Z',items:[row('purchase2','membershipGiftingEvent',{membershipGiftingDetails:{giftMembershipsCount:5,giftMembershipsLevelName:'Gold'}}),receipt,receipt,gift,tombstone,tombstone,item('original'),row('invalid','membershipGiftingEvent',{membershipGiftingDetails:{giftMembershipsCount:0}})]});
+ }));
+ const server=await createStreamerbotCompatibilityServer({room,password,port:0});
+ const client=new StreamerbotClient({host:'127.0.0.1',port:server.port,password,immediate:false,autoReconnect:false,logger:null});
+ const received:any[]=[],events:ChatEvent[]=[];
+ let connection:Awaited<ReturnType<typeof connectYouTubeChat>>|undefined;
+ try{
+  client.on('YouTube.MembershipGift',p=>received.push(p));
+  client.on('YouTube.GiftMembershipReceived',p=>received.push(p));
+  await client.connect();await vi.waitFor(()=>expect(client.authenticated).toBe(true));
+  await client.subscribe({YouTube:['MembershipGift','GiftMembershipReceived']});
+  connection=await connectYouTubeChat({videoId,apiKey:'fixture',onEvent:e=>{events.push(e);server.publish(e);}});
+  await vi.waitFor(()=>expect(received.map(p=>p.event.type)).toEqual(['MembershipGift','GiftMembershipReceived']));
+  expect(received[0].data).toMatchObject({eventId:'purchase2',count:5,tier:'Gold'});
+  expect(received[1].data).toMatchObject({eventId:'receipt',tier:'Gold',gifter:{id:gifterChannelId,type:'youtube'},user:{id:'viewer'}});
+  expect(received[1].data.gifter.name).toBeUndefined();
+  expect(received[1].data.gifter.isSponsor).toBeUndefined();
+  expect(events.filter(e=>e.id==='original').map(e=>[e.type,e.origin])).toEqual([['message','replay'],['message-delete','live']]);
+  expect(events.find(e=>e.type==='message-delete')?.data).toMatchObject({messageId:'original',youtubeBroadcast:{videoId,channelId,liveChatId}});
+ }finally{connection?.close();await client.disconnect();await server.close();}
+});

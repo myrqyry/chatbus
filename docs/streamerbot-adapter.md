@@ -160,7 +160,7 @@ channel identity (not an assumed Streamer.bot account ID). Shared-chat source me
 origin, missing identities, and duplicate message IDs are refused.
 Raw provider data is never forwarded. Unknown optional traits and roles
 are omitted; emote, legacy payload and remaining event parity are not yet implemented.
-YouTube.Message, SuperChat, SuperSticker, NewSponsor, MemberMileStone, UserBanned and UserTimedout are supported only from the official Data API connector
+YouTube.Message, SuperChat, SuperSticker, NewSponsor, MemberMileStone, UserBanned, UserTimedout, MembershipGift and GiftMembershipReceived are supported only from the official Data API connector
 when the video lookup returns an exact video ID, valid channel ID and
 active live chat ID and the message resource independently matches that
 chat. Configure platform youtube, the exact channelId and videoId, and a
@@ -218,3 +218,17 @@ and the Streamer.bot [subscription](https://docs.streamer.bot/api/websocket/even
 and [mass gift](https://docs.streamer.bot/api/websocket/events/kick/mass-gift-subscription)
 schemas. The test uses signed local fixtures, the actual receiver,
 transport arbiter and SDK; production webhook delivery is not verified.
+
+YouTube membership purchase and receipt notifications are distinct
+events. Purchase count must be a positive safe integer; receipt retains
+the giver's verified-format channel ID without inventing a name, roles
+or avatar. Both are scoped to the verified broadcast and deduplicated
+by event identity. Receipt notifications do not imply additional purchases.
+YouTube MessageDeleted is not advertised yet: the upstream event reference
+has no payload schema, and the pinned SDK does not supply one. Native
+YouTube tombstones now survive same-ID message deduplication and suppress
+later copies of the removed message within the bounded deduplication window.
+
+References: [MembershipGift](https://docs.streamer.bot/api/websocket/events/youtube/membership-gift),
+[GiftMembershipReceived](https://docs.streamer.bot/api/websocket/events/youtube/gift-membership-received),
+[MessageDeleted](https://docs.streamer.bot/api/websocket/events/youtube/message-deleted).

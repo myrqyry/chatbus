@@ -13,7 +13,7 @@ export interface CompatibilityOptions {
 }
 const twitchEvents = ['ChatMessage','ChatMessageDeleted','UserBanned','UserTimedOut','Follow','Sub','ReSub','GiftSub','Cheer','Raid','RewardRedemption'] as const;
 const kickEvents = ['ChatMessage','Follow','Subscription','Resubscription','GiftSubscription','MassGiftSubscription'] as const;
-const youtubeEvents = ['Message','SuperChat','SuperSticker','NewSponsor','MemberMileStone','UserBanned','UserTimedout'] as const;
+const youtubeEvents = ['Message','SuperChat','SuperSticker','NewSponsor','MemberMileStone','UserBanned','UserTimedout','MembershipGift','GiftMembershipReceived'] as const;
 const sha = (value: string) => createHash('sha256').update(value).digest('base64');
 const record = (value: unknown): Record<string,unknown> | undefined =>
   value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string,unknown> : undefined;
@@ -72,6 +72,17 @@ export function projectCompatibilityEvent(event: ChatEvent, room: CompatibilityR
       const months=positive(data.memberMonth);
       if(!months||months>2147483647)return null;
       return frame('MemberMileStone',{user,levelName:optional(data.memberLevelName,256),months,message:optional(data.userComment)});
+    }
+    if(event.type==='gift-subscription'&&data?.kind==='membership-gifting'){
+      const count=positive(data.giftMembershipsCount);
+      if(!count||count>2147483647)return null;
+      return frame('MembershipGift',{user,count,tier:optional(data.giftMembershipsLevelName,256)});
+    }
+    if(event.type==='gift-subscription'&&data?.kind==='gift-membership-received'){
+      const gifterId=data.gifterChannelId;
+      if(typeof gifterId!=='string'||!/^UC[A-Za-z0-9_-]{22}$/.test(gifterId)||gifterId===user.id)return null;
+      // The API supplies only the gifter's channel ID, not name or roles.
+      return frame('GiftMembershipReceived',{user,tier:optional(data.memberLevelName,256),gifter:{id:gifterId,type:'youtube'}});
     }
     if(event.type==='user-ban'||event.type==='user-timeout'){
       const moderator=record(data?.moderator);

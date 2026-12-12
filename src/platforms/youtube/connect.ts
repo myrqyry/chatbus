@@ -211,6 +211,7 @@ export async function connectYouTubeChat(options: YouTubeConnectOptions): Promis
   };
 
   const eventKey = (item: YouTubeLiveChatMessageResource): string => {
+    if (item.snippet?.type === 'tombstone') return `${item.id}:tombstone`;
     if (item.snippet?.type === 'giftEvent') {
       return `${item.id}:gift:${item.snippet.giftEventDetails?.giftMetadata?.comboCount ?? 0}`;
     }
@@ -223,6 +224,7 @@ export async function connectYouTubeChat(options: YouTubeConnectOptions): Promis
   const remember = (item: YouTubeLiveChatMessageResource): boolean => {
     const key = eventKey(item);
     if (seen.has(key)) return false;
+    if (item.snippet?.type !== 'tombstone' && seen.has(`${item.id}:tombstone`)) return false;
     seen.add(key);
     while (seen.size > DEDUPE_MAX) {
       const oldest = seen.values().next().value as string | undefined;
