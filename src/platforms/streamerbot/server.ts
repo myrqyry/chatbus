@@ -184,12 +184,12 @@ export function projectCompatibilityEvent(event: ChatEvent, room: CompatibilityR
   if(event.type==='raid'){
     if(notice&&notice!=='raid')return null;
     const viewers=nonnegative(data.viewers??data.count);
-    return viewers===undefined?null:frame('Raid',{createdAt:timeStamp,raider:targetUser,viewers,isInSharedChat:false,isSharedChatHost:false,isFromSharedChatGuest:false});
+    return viewers===undefined?null:frame('Raid',{createdAt:timeStamp,raider:targetUser,user:targetUser,viewers,isInSharedChat:false,isSharedChatHost:false,isFromSharedChatGuest:false});
   }
   if(event.type==='subscription'||event.type==='gift-subscription'){
     const tier=data.sub_tier??data.tier;
     if(typeof tier!=='string'||!['1000','2000','3000','Prime'].includes(tier))return null;
-    const sub={...base,user:targetUser,messageId,subTier:tier,isPrime:tier==='Prime'?true:undefined,
+    const sub={...base,user:targetUser,messageId,subTier:tier,sub_tier:tier,isPrime:tier==='Prime'?true:undefined,is_prime:tier==='Prime'?true:undefined,
       durationMonths:positive(data.durationMonths),systemMessage:optional(data.systemMessage)};
     if(event.type==='gift-subscription'){
       // A community gift total is not an individual recipient. Only the
@@ -201,7 +201,7 @@ export function projectCompatibilityEvent(event: ChatEvent, room: CompatibilityR
       const login=optional(data.recipientUsername??detail?.recipient_user_login,128);
       if(!id||!login)return null;
       return frame('GiftSub',{...sub,durationMonths:positive(data.durationMonths??detail?.duration_months),
-        recipient:{id,login,name:optional(detail?.recipient_user_name,256),type:'twitch'},fromCommunitySubGift:false});
+        recipient:{id,login,name:optional(detail?.recipient_user_name,256)??login,type:'twitch'},fromCommunitySubGift:false});
     }
     const phase=data.subscriptionPhase??(notice==='sub'?'start':notice==='resub'?'resub':undefined);
     if(phase==='start'&&data.gift!==true)return frame('Sub',sub);

@@ -274,3 +274,10 @@ fields. The latter are consumed by existing widgets such as Remote
 Streamerbot Chat and match the pinned SDK type. Both spellings refer to
 the same validated offsets and CDN URL; the frame-size fallback includes
 the extra aliases.
+
+Independent Remote Streamerbot Chat alert rendering uses both subscription
+tier spellings and expects the raid actor under user. Modern output keeps
+the original subTier/isPrime and raider fields, plus identical sub_tier/
+is_prime and user aliases. Gift recipient name falls back to the known
+login, not an invented display name. Unknown tenure and other metadata
+remain omitted.

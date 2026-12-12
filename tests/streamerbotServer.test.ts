@@ -145,12 +145,12 @@ it('projects native Twitch alert evidence through the official SDK without inven
   server.publish(notice('shared','shared_chat_sub',{sub_tier:'1000'}));
   server.publish(native('channel.channel_points_custom_reward_redemption.add','cancel',{id:'r2',status:'canceled',reward:{id:'rw'}}));
   await vi.waitFor(()=>expect(received.map(p=>p.event.type)).toEqual(types));
-  expect(received[0].data).toMatchObject({subTier:'1000',user:{id:'123'}});
+  expect(received[0].data).toMatchObject({subTier:'1000',sub_tier:'1000',user:{id:'123'}});
   expect(received[0].data.messageId).toBeUndefined();
   expect(received[1].data).toMatchObject({subTier:'2000',cumulativeMonths:8,durationMonths:2,streakMonths:3,text:'hello'});
   expect(received[2].data).toMatchObject({recipient:{id:'456',login:'bob'},durationMonths:1});
   expect(received[3].data).toMatchObject({bits:150,text:'Cheer150'});
-  expect(received[4].data).toMatchObject({raider:{id:'123'},viewers:42});
+  expect(received[4].data).toMatchObject({raider:{id:'123'},user:{id:'123'},viewers:42});
   expect(received[5].data).toMatchObject({redemptionId:'r1',reward:{id:'rw',title:'Song',cost:100},status:'unfulfilled'});
   expect(JSON.stringify(received)).not.toContain('private-input');
   expect(received[5].data.counter).toBeUndefined();
