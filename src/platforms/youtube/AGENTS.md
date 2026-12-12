@@ -4,6 +4,7 @@ Browser/Electron-native YouTube Live Chat transport and normalization.
 
 - `connectYouTubeChat()` accepts `videoId` or `liveChatId`, plus API key or OAuth access token.
 - Poll via the official list feed, honor `pollingIntervalMillis`, and carry `nextPageToken` forward. Do not invent a faster cadence.
+- Mark emitted initial history as replay; certify broadcast identity only from exact official video/channel/chat evidence and matching message chat ID, never caller-provided IDs alone.
 - `emitInitialHistory: false` skips only the initial page; keep its event IDs and continuation token so later pages do not replay history.
 - Jewels `giftEvent` and poll resources are mutable under stable IDs. Deduplicate gifts by ID + combo count and polls by ID + poll state, not ID alone.
 - Keep Super Chat/Super Sticker/Jewels monetary events as `donation`; do not conflate them with Twitch `cheer`.

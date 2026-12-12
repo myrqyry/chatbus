@@ -3,7 +3,7 @@ import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypt
 import { WebSocket, WebSocketServer } from 'ws';
 import type { ChatEvent } from '../../types/chat';
 
-export interface CompatibilityRoom { platform?: "twitch" | "kick"; channelName: string; channelId: string }
+export interface CompatibilityRoom { platform?: "twitch" | "kick" | "youtube"; channelName: string; channelId: string; videoId?: string }
 export interface CompatibilityOptions {
   room: CompatibilityRoom;
   password: string;
@@ -13,14 +13,15 @@ export interface CompatibilityOptions {
 }
 const twitchEvents = ['ChatMessage','ChatMessageDeleted','UserBanned','UserTimedOut','Follow','Sub','ReSub','GiftSub','Cheer','Raid','RewardRedemption'] as const;
 const kickEvents = ['ChatMessage'] as const;
+const youtubeEvents = ['Message'] as const;
 const sha = (value: string) => createHash('sha256').update(value).digest('base64');
 const record = (value: unknown): Record<string,unknown> | undefined =>
   value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string,unknown> : undefined;
 const validText = (value: unknown, max: number): value is string =>
   typeof value === 'string' && value.length > 0 && value.length <= max && !value.includes('\0');
 
-type CompatibilityFrame = {timeStamp:string;event:{source:'Twitch'|'Kick';type:string};data:Record<string,unknown>};
-function projectUser(user:ChatEvent['user'], platform:'twitch'|'kick') {
+type CompatibilityFrame = {timeStamp:string;event:{source:'Twitch'|'Kick'|'YouTube';type:string};data:Record<string,unknown>};
+function projectUser(user:ChatEvent['user'], platform:'twitch'|'kick'|'youtube') {
   if (!user || user.platform!==platform || !validText(user.id,128) || !validText(user.username,128)) return null;
   return {id:user.id,login:user.username,name:validText(user.displayName,256)?user.displayName:user.username,type:platform};
 }
@@ -31,6 +32,20 @@ function iso(value:unknown):string|undefined {
 /** Project only normalized, room-scoped live evidence. No provider raw data. */
 export function projectCompatibilityEvent(event: ChatEvent, room: CompatibilityRoom):CompatibilityFrame|null {
   const platform=room.platform??'twitch';
+  if(platform==='youtube'){
+    const evidence=record(record(event.data)?.youtubeBroadcast),m=event.message,u=m?.user;
+    const user=projectUser(u,'youtube');
+    if(event.origin!=='live'||event.platform!=='youtube'||event.type!=='message'||event.channelId!==room.channelId||
+       !evidence||evidence.videoId!==room.videoId||evidence.channelId!==room.channelId||!validText(evidence.liveChatId,512)||
+       !validText(event.id,256)||!m||m.id!==event.id||m.platform!=='youtube'||m.channelId!==room.channelId||
+       !u||!user||!validText(m.text,8192)||m.source||(event.user&&(event.user.id!==u.id||event.user.platform!=='youtube'))||
+       !Number.isSafeInteger(event.timestamp)||event.timestamp<0||event.timestamp>8640000000000000)return null;
+    const timeStamp=new Date(event.timestamp).toISOString();
+    return {timeStamp,event:{source:'YouTube',type:'Message'},data:{eventId:event.id,message:m.text,publishedAt:timeStamp,
+      broadcast:{id:room.videoId,channelId:room.channelId,liveChatId:evidence.liveChatId},
+      user:{id:user.id,name:user.name,type:'youtube',isOwner:u.roles?.includes('owner'),isModerator:u.roles?.includes('moderator'),
+        isSponsor:u.roles?.includes('member'),isVerified:u.roles?.includes('verified')},isTest:false}};
+  }
   if(event.origin!=='live'||event.platform!==platform||event.channelName!==room.channelName||
      event.channelId!==room.channelId||!Number.isSafeInteger(event.timestamp)||event.timestamp<0||
      event.timestamp>8640000000000000||event.message?.source)return null;
@@ -141,11 +156,14 @@ export function projectCompatibilityEvent(event: ChatEvent, room: CompatibilityR
 }
 
 export async function createStreamerbotCompatibilityServer(options: CompatibilityOptions) {
-  const room = {...options.room,platform:options.room.platform??'twitch',channelName:options.room.channelName.trim().toLowerCase()};
-  if(room.platform!=='twitch'&&room.platform!=='kick')throw Error('Unsupported compatibility platform');
-  const source=room.platform==='twitch'?'Twitch':'Kick';
-  const supported:readonly string[]=room.platform==='twitch'?twitchEvents:kickEvents;
-  if (!(room.platform==='twitch'?/^[a-z0-9_]{1,25}$/:/^[a-z0-9_-]{1,100}$/).test(room.channelName) || !/^\d{1,32}$/.test(room.channelId) ||
+  const room = {...options.room,platform:options.room.platform??'twitch',channelName:options.room.platform==='youtube'?options.room.channelName.trim():options.room.channelName.trim().toLowerCase()};
+  if(room.platform!=='twitch'&&room.platform!=='kick'&&room.platform!=='youtube')throw Error('Unsupported compatibility platform');
+  const source=room.platform==='twitch'?'Twitch':room.platform==='kick'?'Kick':'YouTube';
+  const supported:readonly string[]=room.platform==='twitch'?twitchEvents:room.platform==='kick'?kickEvents:youtubeEvents;
+  const validRoom=room.platform==='youtube'
+    ?validText(room.channelName,256)&&/^UC[A-Za-z0-9_-]{22}$/.test(room.channelId)&&typeof room.videoId==='string'&&/^[A-Za-z0-9_-]{11}$/.test(room.videoId)
+    : (room.platform==='twitch'?/^[a-z0-9_]{1,25}$/:/^[a-z0-9_-]{1,100}$/).test(room.channelName)&&/^\d{1,32}$/.test(room.channelId)&&room.videoId===undefined;
+  if (!validRoom ||
       !validText(options.password,4096) || !options.password.trim()) throw Error('Invalid compatibility configuration');
   if (options.port !== undefined && (!Number.isInteger(options.port) || options.port < 0 || options.port > 65535)) throw Error('Invalid compatibility port');
   const origins = new Set(options.origins ?? []);

@@ -115,3 +115,20 @@ The official connector remains the recommended supported option.
 The **official** API connector now also respects `Retry-After` on HTTP
 429/503 responses (seconds or HTTP date), without shortening the existing
 exponential backoff. Its server-advertised normal polling cadence is unchanged.
+
+
+### Verified broadcast evidence
+
+When the official videos lookup returns the exact requested video ID,
+a well-formed broadcaster channel ID and active live chat ID, the
+connection retains that binding. A conflicting caller-supplied channel
+ID is refused. A message with a mismatched chat ID is discarded; only
+resources matching the verified chat ID and carrying a valid publication
+timestamp get `data.youtubeBroadcast` (videoId, channelId, liveChatId).
+Missing identity does not break ordinary legacy chat display, but is
+not eligible for compatibility output. Direct liveChatId mode and the
+unofficial reader do not certify broadcast identity. Initial history,
+if enabled, is emitted with replay provenance rather than live.
+
+See the [videos resource](https://developers.google.com/youtube/data/reference/rest/v3/videos)
+and [liveChatMessages resource](https://developers.google.com/youtube/data/reference/rest/v3/liveChatMessages).

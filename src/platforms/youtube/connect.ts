@@ -110,15 +110,21 @@ export async function resolveYouTubeLiveChat(
   if (!response.ok) throw await responseError(response, 'YouTube video lookup');
   const payload = await response.json() as {
     items?: Array<{
+      id?: string;
       snippet?: { channelId?: string; channelTitle?: string };
       liveStreamingDetails?: { activeLiveChatId?: string };
     }>;
   };
   const item = payload.items?.[0];
+  if(item?.id!==undefined&&item.id!==normalizedVideoId)throw Error('YouTube video lookup identity mismatch');
   const liveChatId = item?.liveStreamingDetails?.activeLiveChatId;
   if (!liveChatId) throw new Error(`YouTube video has no active live chat: ${normalizedVideoId}`);
   return {
     videoId: normalizedVideoId,
+    ...(item?.id===normalizedVideoId&&/^[A-Za-z0-9_-]{11}$/.test(normalizedVideoId)&&
+      typeof item.snippet?.channelId==='string'&&/^UC[A-Za-z0-9_-]{22}$/.test(item.snippet.channelId)&&
+      typeof liveChatId==='string'&&liveChatId.length<=512
+      ?{verifiedBroadcast:{videoId:normalizedVideoId,channelId:item.snippet.channelId,liveChatId}}:{}),
     liveChatId,
     channelId: item?.snippet?.channelId,
     channelName: item?.snippet?.channelTitle,
@@ -158,7 +164,7 @@ export async function connectYouTubeChat(options: YouTubeConnectOptions): Promis
   }
   if (options.signal?.aborted) throw new DOMException('The operation was aborted.', 'AbortError');
 
-  const resolved = options.liveChatId?.trim()
+  const resolved: YouTubeResolvedLiveChat = options.liveChatId?.trim()
     ? {
         videoId: options.videoId?.trim() || undefined,
         liveChatId: options.liveChatId.trim(),
@@ -168,11 +174,14 @@ export async function connectYouTubeChat(options: YouTubeConnectOptions): Promis
     : await resolveYouTubeLiveChat(options.videoId!, options);
 
   if(options.signal?.aborted)throw new DOMException('The operation was aborted.', 'AbortError');
+  if(resolved.verifiedBroadcast&&options.channelId!==undefined&&options.channelId!==resolved.verifiedBroadcast.channelId)
+    throw Error('YouTube channel does not match verified video');
   const liveChat: YouTubeResolvedLiveChat = {
     ...resolved,
     channelId: options.channelId ?? resolved.channelId,
     channelName: options.channelName ?? resolved.channelName,
   };
+  const verifiedBroadcast=liveChat.verifiedBroadcast&&{...liveChat.verifiedBroadcast};
   const controller = new AbortController();
   let closed = false;
   const close = () => {
@@ -267,6 +276,7 @@ export async function connectYouTubeChat(options: YouTubeConnectOptions): Promis
         const pageItems=[...(payload.items??[]),...(payload.activePollItem&&current?.type!=='poll'?[payload.activePollItem]:[])];
         const shouldEmit=!firstPage||options.emitInitialHistory!==false;
         for(const item of pageItems){
+          if(item.snippet?.liveChatId!==undefined&&item.snippet.liveChatId!==liveChat.liveChatId)continue;
           if(!item.id||!remember(item))continue;
           const event=normalize(item);
           if(!event)continue;
@@ -276,7 +286,12 @@ export async function connectYouTubeChat(options: YouTubeConnectOptions): Promis
             }
             continue;
           }
-          if(shouldEmit)options.onEvent(event);
+          if(shouldEmit){
+            const evidence=verifiedBroadcast&&item.snippet?.liveChatId===verifiedBroadcast.liveChatId&&
+              Number.isFinite(Date.parse(item.snippet.publishedAt??''))?{...verifiedBroadcast}:undefined;
+            options.onEvent({...event,origin:firstPage?'replay':'live',
+              ...(evidence?{data:{...(event.data&&typeof event.data==='object'?event.data:{}),youtubeBroadcast:evidence}}:{})});
+          }
         }
         if(activePoll&&activePoll.id!==currentActive?.id){
           if(current?.type==='poll'&&current.id===activePoll.id&&(current.data as {phase?:string}).phase==='end'){

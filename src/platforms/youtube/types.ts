@@ -93,7 +93,15 @@ export interface YouTubeLiveChatListResponse {
   activePollItem?: YouTubeLiveChatMessageResource;
 }
 
+export interface YouTubeVerifiedBroadcast {
+  videoId: string;
+  channelId: string;
+  liveChatId: string;
+}
+
 export interface YouTubeResolvedLiveChat {
+  /** Present only after an exact official video lookup. */
+  verifiedBroadcast?: YouTubeVerifiedBroadcast;
   videoId?: string;
   liveChatId: string;
   channelId?: string;

@@ -147,7 +147,7 @@ requests. The trusted owner calls `publish(event)` with normalized
 Chatbus events from its existing source; subscribing clients cannot
 select rooms, submit events, send chat, invoke OBS actions or modify state.
 
-One explicit Twitch (default) or Kick room per listener. Supported
+One explicit Twitch (default), Kick or YouTube room per listener. Supported
 modern events: Twitch.ChatMessage, ChatMessageDeleted, UserBanned,
 UserTimedOut, Follow, Sub, ReSub, GiftSub, Cheer, Raid and RewardRedemption; Kick.ChatMessage. Chat messages require an
 explicit live origin, exact configured native channel login/ID and
@@ -160,8 +160,14 @@ channel identity (not an assumed Streamer.bot account ID). Shared-chat source me
 origin, missing identities, and duplicate message IDs are refused.
 Raw provider data is never forwarded. Unknown optional traits and roles
 are omitted; emote, legacy payload and remaining event parity are not yet implemented.
-YouTube output is deferred until its native sources supply verified
-broadcaster and broadcast identity together.
+YouTube.Message is supported only from the official Data API connector
+when the video lookup returns an exact video ID, valid channel ID and
+active live chat ID and the message resource independently matches that
+chat. Configure platform youtube, the exact channelId and videoId, and a
+display channelName. Initial history is replay, not live output. Direct
+caller-supplied liveChatId and the unofficial InnerTube reader do not
+certify this binding. Other YouTube event types remain unsupported.
+No extra provider connection is opened for compatibility output.
 
 Discovery advertises the implemented events only. Hello, Authenticate,
 GetInfo, GetEvents, Subscribe and UnSubscribe implement a small documented
