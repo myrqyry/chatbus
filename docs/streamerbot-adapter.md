@@ -147,13 +147,21 @@ requests. The trusted owner calls `publish(event)` with normalized
 Chatbus events from its existing source; subscribing clients cannot
 select rooms, submit events, send chat, invoke OBS actions or modify state.
 
-Initial supported event: modern Twitch.ChatMessage with an explicit
-live origin, exact configured broadcaster login/ID, and consistent
-message identity. Shared-chat source metadata, test/replay/unknown
+One explicit Twitch (default) or Kick room per listener. Supported
+modern events: Twitch.ChatMessage, ChatMessageDeleted, UserBanned,
+UserTimedOut and Follow; Kick.ChatMessage. Chat messages require an
+explicit live origin, exact configured native channel login/ID and
+consistent message identity. Moderation and follows also require live
+provenance and exact room identity; missing required evidence is refused.
+Deletion deduplicates by deleted message ID in its own event namespace.
+Bans/follows/timeouts require a stable upstream event ID, and timeouts
+require a positive known duration. Kick channelId is the native Chatbus
+channel identity (not an assumed Streamer.bot account ID). Shared-chat source metadata, test/replay/unknown
 origin, missing identities, and duplicate message IDs are refused.
 Raw provider data is never forwarded. Unknown optional traits and roles
-are omitted; emote, legacy payload, moderation and other platform/event
-parity are not yet implemented.
+are omitted; emote, legacy payload and remaining event parity are not yet implemented.
+YouTube output is deferred until its native sources supply verified
+broadcaster and broadcast identity together.
 
 Discovery advertises the implemented events only. Hello, Authenticate,
 GetInfo, GetEvents, Subscribe and UnSubscribe implement a small documented

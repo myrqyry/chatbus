@@ -68,3 +68,48 @@ describe('read-only compatibility server',()=>{
   }finally{clients.forEach(ws=>ws.terminate());await server.close();}
  });
 });
+
+it('delivers Twitch moderation and follows without losing same-ID events of different types',async()=>{
+ const server=await createStreamerbotCompatibilityServer({room,password,port:0});
+ const received:any[]=[];
+ const client=new StreamerbotClient({host:'127.0.0.1',port:server.port,password,immediate:false,autoReconnect:false,logger:null});
+ try{
+  await client.connect();
+  await vi.waitFor(()=>expect(client.authenticated).toBe(true));
+  const types=['ChatMessage','ChatMessageDeleted','UserBanned','UserTimedOut','Follow'] as const;
+  for(const type of types)client.on('Twitch.'+type as any,p=>received.push(p));
+  expect((await client.subscribe({Twitch:[...types]})).status).toBe('ok');
+  server.publish(event);
+  server.publish({...event,type:'message-delete',message:undefined,data:{messageId:'m1',targetUserId:'123',targetUsername:'alice'}});
+  server.publish({...event,id:'ban',type:'user-ban',message:undefined,data:{reason:'fixture'}});
+  server.publish({...event,id:'timeout',type:'user-timeout',message:undefined,data:{durationSeconds:60}});
+  server.publish({...event,id:'bad-timeout',type:'user-timeout',message:undefined,data:{durationSeconds:-1}});
+  server.publish({...event,id:'follow',type:'follow',message:undefined,data:{followedAt:'2026-01-02T03:04:05Z'}});
+  await vi.waitFor(()=>expect(received.map(p=>p.event.type)).toEqual(types));
+  expect(received[1].data).toMatchObject({messageId:'m1',targetUser:{id:'123',login:'alice'}});
+  expect(received[3].data).toMatchObject({duration:60,targetUser:{id:'123'}});
+  expect(received[4].data).toMatchObject({followedAt:'2026-01-02T03:04:05.000Z'});
+  expect(JSON.stringify(received)).not.toContain('never-forward');
+ }finally{await client.disconnect();await server.close();}
+});
+it('supports exactly one configured Kick room and advertises only its supported events',async()=>{
+ const kickRoom={...room,platform:'kick' as const};
+ const server=await createStreamerbotCompatibilityServer({room:kickRoom,password,port:0});
+ const received:any[]=[];
+ const client=new StreamerbotClient({host:'127.0.0.1',port:server.port,password,immediate:false,autoReconnect:false,logger:null});
+ try{
+  await client.connect();
+  await vi.waitFor(()=>expect(client.authenticated).toBe(true));
+  expect((await client.getEvents()).events).toEqual({Kick:['ChatMessage']});
+  client.on('Kick.ChatMessage',p=>received.push(p));
+  expect((await client.subscribe({Kick:['ChatMessage']})).status).toBe('ok');
+  const kickUser={...user,platform:'kick' as const};
+  const kickMessage={...message,platform:'kick' as const,user:kickUser};
+  const kickEvent:ChatEvent={...event,platform:'kick',user:kickUser,message:kickMessage};
+  server.publish(event);
+  server.publish({...kickEvent,channelId:'99'});
+  server.publish(kickEvent);server.publish(kickEvent);
+  await vi.waitFor(()=>expect(received).toHaveLength(1));
+  expect(received[0]).toMatchObject({event:{source:'Kick',type:'ChatMessage'},data:{messageId:'m1',text:'hello',user:{id:'123',login:'alice'},isTest:false}});
+ }finally{await client.disconnect();await server.close();}
+});

@@ -3,7 +3,7 @@ import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypt
 import { WebSocket, WebSocketServer } from 'ws';
 import type { ChatEvent } from '../../types/chat';
 
-export interface CompatibilityRoom { channelName: string; channelId: string }
+export interface CompatibilityRoom { platform?: "twitch" | "kick"; channelName: string; channelId: string }
 export interface CompatibilityOptions {
   room: CompatibilityRoom;
   password: string;
@@ -11,42 +11,88 @@ export interface CompatibilityOptions {
   /** Exact trusted browser origins only. Native clients need no Origin header. */
   origins?: readonly string[];
 }
-const supported = ['ChatMessage'] as const;
+const twitchEvents = ['ChatMessage','ChatMessageDeleted','UserBanned','UserTimedOut','Follow'] as const;
+const kickEvents = ['ChatMessage'] as const;
 const sha = (value: string) => createHash('sha256').update(value).digest('base64');
 const record = (value: unknown): Record<string,unknown> | undefined =>
   value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string,unknown> : undefined;
 const validText = (value: unknown, max: number): value is string =>
   typeof value === 'string' && value.length > 0 && value.length <= max && !value.includes('\0');
 
-/** A projection of normalized evidence, never raw provider frames. Unknown
- * fields are omitted instead of fabricating roles, emotes or account state. */
-export function projectCompatibilityEvent(event: ChatEvent, room: CompatibilityRoom) {
-  if (event.origin !== 'live' || event.platform !== 'twitch' ||
-      event.channelName !== room.channelName || event.channelId !== room.channelId ||
-      event.type !== 'message' || !validText(event.id,256) ||
-      !Number.isSafeInteger(event.timestamp) || event.timestamp < 0 || event.timestamp > 8640000000000000) return null;
-  const m = event.message, u = m?.user;
-  if (!m || m.id !== event.id || m.platform !== event.platform ||
-      m.channelId !== room.channelId || m.channelName !== room.channelName ||
-      m.source || !u || u.platform !== 'twitch' || !validText(u.id,128) ||
-      !validText(u.username,128) || !validText(m.text,8192) ||
-      (event.user && event.user.id !== u.id)) return null;
-  const createdAt = new Date(event.timestamp).toISOString();
-  return {timeStamp:createdAt,event:{source:'Twitch',type:'ChatMessage'},data:{
-    broadcaster:{id:room.channelId,login:room.channelName,type:'twitch'},
-    user:{id:u.id,login:u.username,name:validText(u.displayName,256)?u.displayName:u.username,type:'twitch',
-      color:validText(u.color,32)?u.color:undefined,subscribed:u.roles?.includes('subscriber')},
-    messageId:m.id,text:m.text,createdAt,isTest:false,anonymous:false,
-    isInSharedChat:false,isSharedChatHost:false,isFromSharedChatGuest:false,
-    isReply:!!m.replyToMessageId,
-    reply:m.replyToMessageId?{msgId:m.replyToMessageId,userId:m.reply?.parentUserId,userLogin:m.reply?.parentUsername}:null,
-    meta:{isTest:false,firstMessage:m.traits?.firstMessage,isHighlighted:m.traits?.highlighted},
-  }};
+type CompatibilityFrame = {timeStamp:string;event:{source:'Twitch'|'Kick';type:string};data:Record<string,unknown>};
+function projectUser(user:ChatEvent['user'], platform:'twitch'|'kick') {
+  if (!user || user.platform!==platform || !validText(user.id,128) || !validText(user.username,128)) return null;
+  return {id:user.id,login:user.username,name:validText(user.displayName,256)?user.displayName:user.username,type:platform};
+}
+function iso(value:unknown):string|undefined {
+  if(typeof value!=='string'||!Number.isFinite(Date.parse(value)))return undefined;
+  return new Date(value).toISOString();
+}
+/** Project only normalized, room-scoped live evidence. No provider raw data. */
+export function projectCompatibilityEvent(event: ChatEvent, room: CompatibilityRoom):CompatibilityFrame|null {
+  const platform=room.platform??'twitch';
+  if(event.origin!=='live'||event.platform!==platform||event.channelName!==room.channelName||
+     event.channelId!==room.channelId||!Number.isSafeInteger(event.timestamp)||event.timestamp<0||
+     event.timestamp>8640000000000000||event.message?.source)return null;
+  const timeStamp=new Date(event.timestamp).toISOString();
+  const source=platform==='twitch'?'Twitch':'Kick';
+  const frame=(type:string,data:Record<string,unknown>):CompatibilityFrame=>({timeStamp,event:{source,type},data:{...data,isTest:false}});
+  const broadcaster={id:room.channelId,login:room.channelName,type:'twitch'};
+  const base={broadcaster,createdAt:timeStamp,isInSharedChat:false,isSharedChatHost:false,isFromSharedChatGuest:false};
+  if(event.type==='message'){
+    const m=event.message,u=m?.user,user=projectUser(u,platform);
+    if(!m||!u||!user||!validText(event.id,256)||m.id!==event.id||m.platform!==platform||
+       m.channelId!==room.channelId||m.channelName!==room.channelName||!validText(m.text,8192)||
+       (event.user&&(event.user.id!==u.id||event.user.platform!==platform)))return null;
+    const color=validText(u.color,32)?u.color:undefined;
+    if(platform==='kick'){
+      const sender=m.reply?.parentUserId&&m.reply.parentUsername?{
+        id:m.reply.parentUserId,login:m.reply.parentUsername,name:m.reply.parentDisplayName,type:'kick'}:undefined;
+      return frame('ChatMessage',{messageId:m.id,text:m.text,user:{...user,color,isSubscribed:u.roles?.includes('subscriber')},
+        isAnonymous:false,isReply:!!m.replyToMessageId,FirstMessage:m.traits?.firstMessage,
+        reply:m.replyToMessageId?{messageId:m.replyToMessageId,content:m.reply?.parentMessageBody,sender}:null});
+    }
+    return frame('ChatMessage',{...base,user:{...user,color,subscribed:u.roles?.includes('subscriber')},
+      messageId:m.id,text:m.text,anonymous:false,isReply:!!m.replyToMessageId,
+      reply:m.replyToMessageId?{msgId:m.replyToMessageId,userId:m.reply?.parentUserId,userLogin:m.reply?.parentUsername}:null,
+      meta:{isTest:false,firstMessage:m.traits?.firstMessage,isHighlighted:m.traits?.highlighted}});
+  }
+  if(platform!=='twitch')return null;
+  const data=record(event.data)??{};
+  if(event.type==='message-delete'){
+    if(!validText(data.messageId,256))return null;
+    const target=validText(data.targetUserId,128)&&validText(data.targetUsername,128)?
+      {id:data.targetUserId,login:data.targetUsername,type:'twitch'}:null;
+    // IRC CLEARMSG may have no verified target ID. Preserve the deleted message ID, not an invented actor.
+    return frame('ChatMessageDeleted',{...base,messageId:data.messageId,targetUser:target});
+  }
+  if(!validText(event.id,256))return null;
+  const targetUser=projectUser(event.user,'twitch');
+  if(!targetUser)return null;
+  if(event.type==='follow'){
+    const followedAt=iso(data.followedAt);
+    return followedAt?frame('Follow',{...base,targetUser,followedAt}):null;
+  }
+  if(event.type==='user-ban'||event.type==='user-timeout'){
+    const reason=validText(data.reason,2048)?data.reason:undefined;
+    const moderator=validText(data.moderatorUserId,128)&&validText(data.moderatorUsername,128)?
+      {id:data.moderatorUserId,login:data.moderatorUsername,type:'twitch'}:undefined;
+    if(event.type==='user-ban')return frame('UserBanned',{...base,targetUser,reason,moderator});
+    const start=iso(data.bannedAt),end=iso(data.endsAt);
+    const duration=typeof data.durationSeconds==='number'?data.durationSeconds:
+      start&&end?(Date.parse(end)-Date.parse(start))/1000:undefined;
+    if(typeof duration!=='number'||!Number.isSafeInteger(duration)||duration<=0||duration>2147483647)return null;
+    return frame('UserTimedOut',{...base,targetUser,reason,moderator,duration});
+  }
+  return null;
 }
 
 export async function createStreamerbotCompatibilityServer(options: CompatibilityOptions) {
-  const room = {...options.room,channelName:options.room.channelName.trim().toLowerCase()};
-  if (!/^[a-z0-9_]{1,25}$/.test(room.channelName) || !/^\d{1,32}$/.test(room.channelId) ||
+  const room = {...options.room,platform:options.room.platform??'twitch',channelName:options.room.channelName.trim().toLowerCase()};
+  if(room.platform!=='twitch'&&room.platform!=='kick')throw Error('Unsupported compatibility platform');
+  const source=room.platform==='twitch'?'Twitch':'Kick';
+  const supported:readonly string[]=room.platform==='twitch'?twitchEvents:kickEvents;
+  if (!(room.platform==='twitch'?/^[a-z0-9_]{1,25}$/:/^[a-z0-9_-]{1,100}$/).test(room.channelName) || !/^\d{1,32}$/.test(room.channelId) ||
       !validText(options.password,4096) || !options.password.trim()) throw Error('Invalid compatibility configuration');
   if (options.port !== undefined && (!Number.isInteger(options.port) || options.port < 0 || options.port > 65535)) throw Error('Invalid compatibility port');
   const origins = new Set(options.origins ?? []);
@@ -102,17 +148,17 @@ export async function createStreamerbotCompatibilityServer(options: Compatibilit
       if(!session.authenticated){reply('error',{error:'Authentication required'});return;}
       if(req.request==='GetInfo'){reply('ok',{info});return;}
       // Pascal case supports the official client library's case-sensitive lookup.
-      if(req.request==='GetEvents'){reply('ok',{events:{Twitch:[...supported]}});return;}
+      if(req.request==='GetEvents'){reply('ok',{events:{[source]:[...supported]}});return;}
       if(req.request==='Subscribe'||req.request==='UnSubscribe'){
         const events=record(req.events);
-        if(!events||Object.keys(events).length!==1||!Array.isArray(events.Twitch)||!events.Twitch.length||
-            !events.Twitch.every(v=>supported.some(type=>type===v))){
+        if(!events||Object.keys(events).length!==1||!Array.isArray(events[source])||!events[source].length||
+            !events[source].every(v=>supported.some(type=>type===v))){
           reply('error',{error:'Unsupported event subscription'});return;
         }
-        for(const type of events.Twitch as string[]){
+        for(const type of events[source] as string[]){
           if(req.request==='Subscribe')session.subscriptions.add(type);else session.subscriptions.delete(type);
         }
-        reply('ok',{events:req.request==='Subscribe'?{Twitch:[...session.subscriptions]}:events.Twitch});return;
+        reply('ok',{events:req.request==='Subscribe'?{[source]:[...session.subscriptions]}:events[source]});return;
       }
       reply('error',{error:'Unsupported read-only compatibility request'});
     });
@@ -131,9 +177,11 @@ export async function createStreamerbotCompatibilityServer(options: Compatibilit
     publish(event:ChatEvent){
       if(closed)return;
       const frame=projectCompatibilityEvent(event,room);
-      if(!frame||seen.has(frame.data.messageId))return;
-      seen.add(frame.data.messageId);if(seen.size>4096)seen.delete(seen.values().next().value!);
-      for(const [ws,s] of sessions)if(s.authenticated&&s.subscriptions.has('ChatMessage'))send(ws,frame);
+      if(!frame)return;
+      const key=frame.event.type+':'+(frame.event.type==='ChatMessageDeleted'?frame.data.messageId:event.id);
+      if(seen.has(key))return;
+      seen.add(key);if(seen.size>4096)seen.delete(seen.values().next().value!);
+      for(const [ws,s] of sessions)if(s.authenticated&&s.subscriptions.has(frame.event.type))send(ws,frame);
     },
     close:()=>closing??=new Promise<void>(resolve=>{
       closed=true;for(const ws of sessions.keys())ws.terminate();wss.close();
