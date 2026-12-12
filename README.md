@@ -618,6 +618,12 @@ Chatbus never infers meaning or triggers application behavior. The original
 `ChatEvent` API for Sketchy Chat and Noita Chat is unchanged.
 See [Social signal contract](docs/social-signals.md). Authorized Twitch broadcasters can also obtain bounded cumulative Bits leaderboard snapshots; see [Twitch capabilities and replay](docs/twitch-capabilities-and-replay.md#authorized-bits-leaderboard-snapshots).
 
+## Optional Streamer.bot feed
+
+An opt-in read-only Twitch adapter is available at `@myrqyry/chatbus/streamerbot`.
+It preserves direct platform transports and uses the official client SDK.
+See [Streamer.bot adapter](docs/streamerbot-adapter.md) for setup, coverage and limitations.
+
 ## Optional Streamlabs socket feed
 
 For Streamlabs donation/follow/subscription alerts and separate alert-system events,

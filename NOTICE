@@ -14,7 +14,8 @@ permission from the applicable rights holder.
 Third-party packages retain their own licenses and copyright notices.
 Chatbus distributes its source; dependencies are installed separately from
 their original packages. In particular, ws and youtube-chat-next are
-external runtime dependencies; tiktok-live-connector is an optional
+external runtime dependencies; @streamerbot/client (MIT) and its dependency
+uncrypto retain their respective package licenses; tiktok-live-connector is an optional
 host-provisioned integration. Preserve the licenses and notices of the
 exact installed dependencies when redistributing them. The TypeScript
 type packages and development tools are separately licensed as well.

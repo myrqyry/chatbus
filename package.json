@@ -16,6 +16,7 @@
     "./browser": "./src/browser.ts",
     "./kick-artwork": "./src/platforms/kick/role-svg.ts",
     "./streamlabs": "./src/platforms/streamlabs/index.ts",
+    "./streamerbot": "./src/platforms/streamerbot/index.ts",
     "./youtube-innertube": "./src/platforms/youtube/innertube.ts",
     "./relay": "./src/relay/index.ts",
     "./server": "./src/relay/server.ts",
@@ -34,6 +35,7 @@
     "vitest": "^4.1.5"
   },
   "dependencies": {
+    "@streamerbot/client": "2.0.2",
     "@types/node": "^22.20.5",
     "@types/ws": "^8.18.2",
     "ws": "^8.22.1",
