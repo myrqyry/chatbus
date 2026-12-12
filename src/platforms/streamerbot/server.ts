@@ -58,7 +58,7 @@ export function projectCompatibilityEvent(event: ChatEvent, room: CompatibilityR
       const n=typeof v==='string'&&/^\d{1,16}$/.test(v)?Number(v):v;
       return typeof n==='number'&&Number.isSafeInteger(n)&&n>0?n:undefined;
     };
-    if(event.type==='message')return m&&validText(m.text,8192)?frame('Message',{user,message:m.text,...compatibilityMessageParts(m,'youtube')}):null;
+    if(event.type==='message')return m&&validText(m.text,8192)?frame('Message',{user,messageId:m.id,message:m.text,...compatibilityMessageParts(m,'youtube')}):null;
     if(event.type==='donation'&&(data?.kind==='super-chat'||data?.kind==='super-sticker')){
       const microAmount=positive(data.amountMicros),tier=positive(data.tier);
       if(!microAmount||!tier||tier>2147483647||typeof data.currency!=='string'||! /^[A-Z]{3}$/.test(data.currency))return null;
@@ -140,7 +140,7 @@ export function projectCompatibilityEvent(event: ChatEvent, room: CompatibilityR
       const duration=data.durationMonths;
       if(!user||typeof duration!=='number'||!Number.isSafeInteger(duration)||duration<=0||duration>2147483647)return null;
       const type=data.subscriptionPhase==='start'?'Subscription':data.subscriptionPhase==='resub'?'Resubscription':null;
-      return type?frame(type,{user:{...user,isSubscribed:true},duration,subscribedAt,expiresAt}):null;
+      return type?frame(type,{user:{...user,isSubscribed:true},duration,months:duration,subscribedAt,expiresAt}):null;
     }
     if(event.type==='gift-subscription'&&data.subscriptionPhase==='gift'){
       if(typeof data.anonymous!=='boolean'||(!data.anonymous&&!user)||!Array.isArray(data.recipients)||
@@ -150,7 +150,7 @@ export function projectCompatibilityEvent(event: ChatEvent, room: CompatibilityR
         return validText(r?.id,128)&&validText(r?.username,128)?{id:r.id,login:r.username,name:r.username,type:'kick',isSubscribed:true}:null;
       });
       if(recipients.some(r=>!r)||new Set(recipients.map(r=>r?.id)).size!==recipients.length)return null;
-      const fields={user:data.anonymous?null:user,isAnonymous:data.anonymous,subscribedAt,expiresAt};
+      const fields={user:data.anonymous?null:user,isAnonymous:data.anonymous,giftCount:recipients.length,subscribedAt,expiresAt};
       return recipients.length===1?frame('GiftSubscription',{...fields,recipient:recipients[0]}):frame('MassGiftSubscription',{...fields,recipients});
     }
     return null;

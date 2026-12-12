@@ -281,3 +281,9 @@ the original subTier/isPrime and raider fields, plus identical sub_tier/
 is_prime and user aliases. Gift recipient name falls back to the known
 login, not an invented display name. Unknown tenure and other metadata
 remain omitted.
+
+Independent widget compatibility: YouTube chat carries messageId alongside
+eventId, using the same verified message identity. Kick subscription
+duration has an identical months alias; giftCount is the length of the
+validated recipient list, not an estimated count. Existing fields and
+room, origin, identity and anonymity checks remain unchanged.

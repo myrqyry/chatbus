@@ -94,10 +94,10 @@ it('projects authenticated Kick alerts through verified native-room arbitration 
   server.publish(normalizeKickEvent({type:'Subscription',data:{username:'fox',months:3}},{channelId:'20',channelName:'garden'})!);
   await vi.waitFor(()=>expect(received.map(p=>p.event.type)).toEqual(types));
   expect(received[0].data).toMatchObject({timestamp:new Date(now).toISOString(),user:{id:'2',login:'fox'}});
-  expect(received[1].data).toMatchObject({duration:1,subscribedAt:new Date(now).toISOString(),expiresAt:'2026-12-27T22:00:00.000Z'});
-  expect(received[2].data.duration).toBe(3);
-  expect(received[3].data).toMatchObject({isAnonymous:false,recipient:{id:'3',login:'owl'}});
-  expect(received[4].data).toMatchObject({isAnonymous:true,user:null,recipients:[{id:'3',login:'owl'},{id:'4',login:'cat'}]});
+  expect(received[1].data).toMatchObject({duration:1,months:1,subscribedAt:new Date(now).toISOString(),expiresAt:'2026-12-27T22:00:00.000Z'});
+  expect(received[2].data).toMatchObject({duration:3,months:3});
+  expect(received[3].data).toMatchObject({isAnonymous:false,giftCount:1,recipient:{id:'3',login:'owl'}});
+  expect(received[4].data).toMatchObject({isAnonymous:true,user:null,giftCount:2,recipients:[{id:'3',login:'owl'},{id:'4',login:'cat'}]});
   expect(received[0].data.user.role).toBeUndefined();
   expect(received[0].data.user.isSubscribed).toBeUndefined();
  }finally{await client.disconnect();await server.close();}

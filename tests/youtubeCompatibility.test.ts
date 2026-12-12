@@ -34,7 +34,7 @@ describe('YouTube compatibility output',()=>{
    await client.subscribe({YouTube:['Message']});
    connection=await connectYouTubeChat({videoId,apiKey:'fixture',onEvent:e=>{events.push(e);server.publish(e);}});
    await vi.waitFor(()=>expect(received).toHaveLength(1));
-   expect(received[0]).toMatchObject({event:{source:'YouTube',type:'Message'},data:{eventId:'live',message:'live',broadcast:{id:videoId,channelId,liveChatId},user:{id:'viewer',name:'Viewer',isModerator:true},isTest:false}});
+   expect(received[0]).toMatchObject({event:{source:'YouTube',type:'Message'},data:{eventId:'live',messageId:'live',message:'live',broadcast:{id:videoId,channelId,liveChatId},user:{id:'viewer',name:'Viewer',isModerator:true},isTest:false}});
    expect(events.find(e=>e.id==='history')?.origin).toBe('replay');
    expect(events.find(e=>e.id==='wrong')).toBeUndefined();
    const live=events.find(e=>e.id==='live')!;
