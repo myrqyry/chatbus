@@ -226,3 +226,52 @@ it('exposes one configured browser-local Streamer.bot room, shares it and filter
     await until(()=>peers[0].readyState===3);
   }finally{clients.forEach(ws=>ws.terminate());relay.close();await new Promise<void>(r=>server.close(()=>r()));}
 });
+
+it('built automation pipe authenticates and forwards only minimal live command evidence', async () => {
+  const {spawn}=await import('node:child_process');
+  const {resolve}=await import('node:path');
+  const {url,peers}=await fixture('example',true);
+  const {build}=await import('esbuild');
+  const {mkdtemp,rm}=await import('node:fs/promises');
+  const dir=await mkdtemp(resolve('node_modules/.streamerbot-pipe-test-'));
+  const entry=resolve(dir,'pipe.mjs');
+  await build({entryPoints:['src/companion/streamerbot-pipe-main.ts'],outfile:entry,bundle:true,platform:'node',format:'esm',packages:'external',target:'node24'});
+  const proc=spawn(process.execPath,[entry],{
+    env:{...process.env,CHATBUS_COMPANION_STREAMERBOT:JSON.stringify({platform:'twitch',channelName:'example',channelId:'42',password:'fixture-password',url})},
+    stdio:['pipe','pipe','pipe'],
+  });
+  let output='',err='';
+  proc.stdout.on('data',c=>output+=String(c));proc.stderr.on('data',c=>err+=String(c));
+  const exit=new Promise<void>(r=>proc.once('close',()=>r()));
+  const packets=()=>output.split('\n').slice(0,-1).filter(Boolean).map(line=>JSON.parse(line));
+  try{
+    await until(()=>output.includes('"state":"connected"'));
+    const ws=peers[0]!;
+    const emit=(id:string,isTest?:boolean,channel='42')=>ws.send(JSON.stringify({timeStamp:new Date().toISOString(),event:{source:'Twitch',type:'ChatMessage'},data:{messageId:id,user:{id:'123',login:'alice'},broadcaster:{id:channel,login:'example'},text:'!hide',isTest,secret:'never-forward-this'}}));
+    emit('test',true);emit('unknown');emit('wrong',false,'43');emit('one',false);emit('one',false);
+    await until(()=>packets().some(p=>p.event?.id==='one'));
+    const events=packets().filter(p=>p.type==='event');
+    expect(events).toHaveLength(1);
+    expect(events[0].event).toMatchObject({type:'message',id:'one',origin:'live',platform:'twitch',channelName:'example',user:{id:'123',platform:'twitch'},message:{id:'one',text:'!hide',user:{id:'123'}}});
+    ws.send(JSON.stringify({timeStamp:new Date().toISOString(),event:{source:'Twitch',type:'ChatMessage'},data:{messageId:'ordinary',user:{id:'123',login:'alice'},broadcaster:{id:'42',login:'example'},text:'ordinary chat should stay private',isTest:false}}));
+    const reward=(id:string,extra:object={},rewardExtra:object={})=>ws.send(JSON.stringify({
+      timeStamp:new Date().toISOString(),event:{source:'Twitch',type:'RewardRedemption'},
+      data:{redemptionId:id,user:{id:'123',login:'alice'},broadcaster:{id:'42',login:'example'},reward:{id:'rw',...rewardExtra},status:'unfulfilled',userInput:'never-forward-reward-input',isTest:false,...extra},
+    }));
+    reward('automatic',{}, {kind:'automatic'});
+    reward('bits',{bits:10});
+    reward('canceled',{status:'canceled'});
+    reward('invalid-status',{status:123});
+    reward('reward-ok');
+    await until(()=>packets().some(p=>p.event?.id==='reward-ok'));
+    expect(packets().filter(p=>p.type==='event').map(p=>p.event.id)).toEqual(['one','reward-ok']);
+    expect(packets().find(p=>p.event?.id==='reward-ok').event.data).toEqual({redemptionId:'reward-ok',reward:{id:'rw'},status:'unfulfilled'});
+    expect(output+err).not.toContain('ordinary chat should stay private');
+    expect(output+err).not.toContain('never-forward-reward-input');
+    expect(output+err).not.toContain('never-forward-this');
+    expect(output+err).not.toContain('fixture-password');
+    proc.stdin.end();
+    await exit;
+    await until(()=>ws.readyState===3);
+  }finally{proc.kill();await exit;await rm(dir,{recursive:true,force:true});}
+});

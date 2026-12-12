@@ -116,3 +116,24 @@ selected upstream connection and forwards explicitly live events only.
 Existing loopback peer, Host and same-origin upgrade requirements apply.
 Do not forward these routes through a public reverse proxy. No separate
 service or browser-side SDK configuration is necessary.
+
+## Trusted native automation pipe
+
+`pnpm build:companion` also produces `dist/streamerbot-pipe.mjs`.
+A trusted local owner can launch this with Node 24 and the existing runtime
+dependencies. Supply one explicit Twitch or Kick room through
+`CHATBUS_COMPANION_STREAMERBOT`; the child consumes that configuration and
+removes it from its environment. Keep the configuration and password off
+the command line and out of logs. The pipe emits bounded newline-delimited
+JSON state, error and event packets on stdout. Stdin carries no commands;
+closing stdin retires the child. There is no listening socket.
+
+This projection intentionally forwards only explicitly live exact chat
+commands and Twitch custom reward redemption identities, never ordinary
+chat text, raw provider frames or reward input text. The native consumer
+must still authorize the configured rule, room, actor and event identity,
+enforce freshness, and preflight its own actions. YouTube and Kick reward
+automation are not supported by this pipe. Timeline's isolated OBS32
+probe exercises the actual bundled child and official SDK against a
+controlled authenticated WebSocket fixture; no production account is
+involved.
