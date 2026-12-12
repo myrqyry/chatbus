@@ -11,7 +11,7 @@ export interface CompatibilityOptions {
   /** Exact trusted browser origins only. Native clients need no Origin header. */
   origins?: readonly string[];
 }
-const twitchEvents = ['ChatMessage','ChatMessageDeleted','UserBanned','UserTimedOut','Follow'] as const;
+const twitchEvents = ['ChatMessage','ChatMessageDeleted','UserBanned','UserTimedOut','Follow','Sub','ReSub','GiftSub','Cheer','Raid','RewardRedemption'] as const;
 const kickEvents = ['ChatMessage'] as const;
 const sha = (value: string) => createHash('sha256').update(value).digest('base64');
 const record = (value: unknown): Record<string,unknown> | undefined =>
@@ -69,6 +69,59 @@ export function projectCompatibilityEvent(event: ChatEvent, room: CompatibilityR
   if(!validText(event.id,256))return null;
   const targetUser=projectUser(event.user,'twitch');
   if(!targetUser)return null;
+  // Alert payloads use only known evidence. EventSub delivery IDs are
+  // not chat message IDs; counters and private reward input are omitted.
+  const notice=typeof data.noticeType==='string'?data.noticeType:undefined;
+  if(notice?.startsWith('shared_chat_')||data.anonymous===true)return null;
+  const positive=(v:unknown):number|undefined=>typeof v==='number'&&Number.isSafeInteger(v)&&v>0&&v<=2147483647?v:undefined;
+  const nonnegative=(v:unknown):number|undefined=>v===0?0:positive(v);
+  const optional=(v:unknown,max=8192)=>validText(v,max)?v:undefined;
+  const m=event.message;
+  const messageId=m&&m.id===event.id&&m.platform==='twitch'&&m.channelName===room.channelName&&m.channelId===room.channelId&&m.user.id===targetUser.id?m.id:undefined;
+  const text=optional(messageId?m?.text:undefined)??optional(data.quote)??optional(data.text);
+  if(event.type==='cheer'){
+    const bits=positive(data.bits);
+    return bits?frame('Cheer',{...base,user:targetUser,messageId,text,bits,anonymous:false}):null;
+  }
+  if(event.type==='raid'){
+    if(notice&&notice!=='raid')return null;
+    const viewers=nonnegative(data.viewers??data.count);
+    return viewers===undefined?null:frame('Raid',{createdAt:timeStamp,raider:targetUser,viewers,isInSharedChat:false,isSharedChatHost:false,isFromSharedChatGuest:false});
+  }
+  if(event.type==='subscription'||event.type==='gift-subscription'){
+    const tier=data.sub_tier??data.tier;
+    if(typeof tier!=='string'||!['1000','2000','3000','Prime'].includes(tier))return null;
+    const sub={...base,user:targetUser,messageId,subTier:tier,isPrime:tier==='Prime'?true:undefined,
+      durationMonths:positive(data.durationMonths),systemMessage:optional(data.systemMessage)};
+    if(event.type==='gift-subscription'){
+      // A community gift total is not an individual recipient. Only the
+      // native individual notification (or explicit normalized recipient)
+      // can supply that identity; never pass the nested raw object through.
+      const detail=notice==='sub_gift'?record(record(data.event)?.sub_gift):undefined;
+      if((notice&&notice!=='sub_gift')||detail?.community_gift_id||data.count!==undefined&&data.count!==1)return null;
+      const id=optional(data.recipientUserId??detail?.recipient_user_id,128);
+      const login=optional(data.recipientUsername??detail?.recipient_user_login,128);
+      if(!id||!login)return null;
+      return frame('GiftSub',{...sub,durationMonths:positive(data.durationMonths??detail?.duration_months),
+        recipient:{id,login,name:optional(detail?.recipient_user_name,256),type:'twitch'},fromCommunitySubGift:false});
+    }
+    const phase=data.subscriptionPhase??(notice==='sub'?'start':notice==='resub'?'resub':undefined);
+    if(phase==='start'&&data.gift!==true)return frame('Sub',sub);
+    if(phase==='resub'){
+      const cumulativeMonths=positive(data.months);
+      if(!cumulativeMonths)return null;
+      return frame('ReSub',{...sub,cumulativeMonths,streakMonths:nonnegative(data.streakMonths),isGift:typeof data.gift==='boolean'?data.gift:undefined,text});
+    }
+    return null;
+  }
+  if(event.type==='reward-redemption'){
+    const reward=record(data.reward),redemptionId=optional(data.redemptionId,256),rewardId=optional(reward?.id,256);
+    const redeemedAt=iso(data.redeemedAt);
+    if(!redemptionId||!rewardId||!redeemedAt||!reward||reward.kind!==undefined||reward.type!==undefined||data.bits!==undefined||
+       (data.status!=='unfulfilled'&&data.status!=='fulfilled'))return null;
+    return frame('RewardRedemption',{...base,user:targetUser,redemptionId,redeemedAt,status:data.status,
+      reward:{id:rewardId,title:optional(reward.title,256),cost:nonnegative(reward.cost)}});
+  }
   if(event.type==='follow'){
     const followedAt=iso(data.followedAt);
     return followedAt?frame('Follow',{...base,targetUser,followedAt}):null;
@@ -178,7 +231,7 @@ export async function createStreamerbotCompatibilityServer(options: Compatibilit
       if(closed)return;
       const frame=projectCompatibilityEvent(event,room);
       if(!frame)return;
-      const key=frame.event.type+':'+(frame.event.type==='ChatMessageDeleted'?frame.data.messageId:event.id);
+      const key=frame.event.type+':'+(frame.event.type==='ChatMessageDeleted'?frame.data.messageId:frame.event.type==='RewardRedemption'?frame.data.redemptionId:event.id);
       if(seen.has(key))return;
       seen.add(key);if(seen.size>4096)seen.delete(seen.values().next().value!);
       for(const [ws,s] of sessions)if(s.authenticated&&s.subscriptions.has(frame.event.type))send(ws,frame);

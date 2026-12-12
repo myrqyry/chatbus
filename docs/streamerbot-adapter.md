@@ -149,7 +149,7 @@ select rooms, submit events, send chat, invoke OBS actions or modify state.
 
 One explicit Twitch (default) or Kick room per listener. Supported
 modern events: Twitch.ChatMessage, ChatMessageDeleted, UserBanned,
-UserTimedOut and Follow; Kick.ChatMessage. Chat messages require an
+UserTimedOut, Follow, Sub, ReSub, GiftSub, Cheer, Raid and RewardRedemption; Kick.ChatMessage. Chat messages require an
 explicit live origin, exact configured native channel login/ID and
 consistent message identity. Moderation and follows also require live
 provenance and exact room identity; missing required evidence is refused.
@@ -175,3 +175,24 @@ native clients still need the password. No public listener or HTTP API.
 The official SDK is used as a real WebSocket client in regression tests.
 See the upstream [request reference](https://docs.streamer.bot/api/websocket/requests)
 and [modern chat schema](https://docs.streamer.bot/api/websocket/events/twitch/chat-message).
+
+
+Twitch alert output is a documented-field subset, not complete payload parity.
+New subscriptions and resubscriptions preserve known tiers and tenure;
+individual gifts require an actual recipient, cheers a positive bits count,
+raids a known viewer count, and custom rewards a stable redemption ID,
+known redemption time and fulfilled/unfulfilled status. Anonymous actors,
+aggregate gifts, shared-chat notices and ambiguous reward types are excluded.
+Unknown counters, roles, duration and other unavailable required-by-upstream
+fields are omitted rather than fabricated; widgets depending on those fields
+may not work yet. Reward input is intentionally not exported. EventSub delivery
+IDs are not presented as chat message IDs. Reward redemptions deduplicate
+on their redemption ID. Tests use the existing native EventSub parser and
+the official WebSocket SDK with controlled event fixtures.
+
+Schema references: [Sub](https://docs.streamer.bot/api/websocket/events/twitch/sub),
+[ReSub](https://docs.streamer.bot/api/websocket/events/twitch/re-sub),
+[GiftSub](https://docs.streamer.bot/api/websocket/events/twitch/gift-sub),
+[Cheer](https://docs.streamer.bot/api/websocket/events/twitch/cheer),
+[Raid](https://docs.streamer.bot/api/websocket/events/twitch/raid),
+[RewardRedemption](https://docs.streamer.bot/api/websocket/events/twitch/reward-redemption).

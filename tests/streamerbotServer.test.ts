@@ -113,3 +113,46 @@ it('supports exactly one configured Kick room and advertises only its supported 
   expect(received[0]).toMatchObject({event:{source:'Kick',type:'ChatMessage'},data:{messageId:'m1',text:'hello',user:{id:'123',login:'alice'},isTest:false}});
  }finally{await client.disconnect();await server.close();}
 });
+
+it('projects native Twitch alert evidence through the official SDK without inventing missing fields',async()=>{
+ const {normalizeTwitchEventSubNotification,parseTwitchEventSubFrame}=await import('../src/index');
+ const server=await createStreamerbotCompatibilityServer({room,password,port:0});
+ const received:any[]=[];
+ const client=new StreamerbotClient({host:'127.0.0.1',port:server.port,password,immediate:false,autoReconnect:false,logger:null});
+ const native=(type:string,id:string,data:Record<string,unknown>):ChatEvent=>{
+  const raw=parseTwitchEventSubFrame(JSON.stringify({metadata:{message_id:id,message_type:'notification',message_timestamp:'2026-12-11T12:00:00Z',subscription_type:type},payload:{event:{broadcaster_user_id:'42',broadcaster_user_login:'example',user_id:'123',user_login:'alice',user_name:'Alice',...data}}}))!;
+  return {...normalizeTwitchEventSubNotification(raw)!,origin:'live'};
+ };
+ const notice=(id:string,type:string,detail:object)=>native('channel.chat.notification',id,{message_id:id,chatter_user_id:'123',chatter_user_login:'alice',chatter_user_name:'Alice',notice_type:type,[type]:detail});
+ try{
+  await client.connect();await vi.waitFor(()=>expect(client.authenticated).toBe(true));
+  const types=['Sub','ReSub','GiftSub','Cheer','Raid','RewardRedemption'] as const;
+  for(const type of types)client.on('Twitch.'+type as any,p=>received.push(p));
+  await client.subscribe({Twitch:[...types]});
+  const sub=native('channel.subscribe','sub',{tier:'1000',is_gift:false});
+  server.publish(sub);server.publish(sub);
+  server.publish(native('channel.subscription.message','resub',{tier:'2000',cumulative_months:8,duration_months:2,streak_months:3,message:{text:'hello'}}));
+  server.publish(notice('gift','sub_gift',{sub_tier:'1000',duration_months:1,recipient_user_id:'456',recipient_user_login:'bob',recipient_user_name:'Bob'}));
+  server.publish(native('channel.cheer','cheer',{bits:150,is_anonymous:false,message:'Cheer150'}));
+  server.publish(notice('raid','raid',{viewer_count:42,user_id:'123',user_login:'alice',user_name:'Alice'}));
+  server.publish(native('channel.channel_points_custom_reward_redemption.add','reward',{id:'r1',status:'unfulfilled',redeemed_at:'2026-12-11T12:00:00Z',reward:{id:'rw',title:'Song',cost:100,prompt:'request'},user_input:'private-input'}));
+  server.publish(native('channel.channel_points_custom_reward_redemption.add','reward-retry',{id:'r1',status:'unfulfilled',redeemed_at:'2026-12-11T12:00:00Z',reward:{id:'rw',title:'Song',cost:100}}));
+  server.publish({...sub,id:'replay-sub',origin:'replay'});
+  server.publish(notice('missing-recipient','sub_gift',{sub_tier:'1000'}));
+  server.publish(native('channel.subscription.gift','batch',{tier:'1000',total:5,is_anonymous:false}));
+  server.publish(native('channel.cheer','anon',{bits:100,is_anonymous:true}));
+  server.publish(native('channel.cheer','bad',{bits:-1,is_anonymous:false}));
+  server.publish(notice('shared','shared_chat_sub',{sub_tier:'1000'}));
+  server.publish(native('channel.channel_points_custom_reward_redemption.add','cancel',{id:'r2',status:'canceled',reward:{id:'rw'}}));
+  await vi.waitFor(()=>expect(received.map(p=>p.event.type)).toEqual(types));
+  expect(received[0].data).toMatchObject({subTier:'1000',user:{id:'123'}});
+  expect(received[0].data.messageId).toBeUndefined();
+  expect(received[1].data).toMatchObject({subTier:'2000',cumulativeMonths:8,durationMonths:2,streakMonths:3,text:'hello'});
+  expect(received[2].data).toMatchObject({recipient:{id:'456',login:'bob'},durationMonths:1});
+  expect(received[3].data).toMatchObject({bits:150,text:'Cheer150'});
+  expect(received[4].data).toMatchObject({raider:{id:'123'},viewers:42});
+  expect(received[5].data).toMatchObject({redemptionId:'r1',reward:{id:'rw',title:'Song',cost:100},status:'unfulfilled'});
+  expect(JSON.stringify(received)).not.toContain('private-input');
+  expect(received[5].data.counter).toBeUndefined();
+ }finally{await client.disconnect();await server.close();}
+});
