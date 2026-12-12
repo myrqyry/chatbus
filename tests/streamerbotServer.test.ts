@@ -100,7 +100,7 @@ it('supports exactly one configured Kick room and advertises only its supported 
  try{
   await client.connect();
   await vi.waitFor(()=>expect(client.authenticated).toBe(true));
-  expect((await client.getEvents()).events).toEqual({Kick:['ChatMessage']});
+  expect((await client.getEvents()).events).toEqual({Kick:['ChatMessage','Follow','Subscription','Resubscription','GiftSubscription','MassGiftSubscription']});
   client.on('Kick.ChatMessage',p=>received.push(p));
   expect((await client.subscribe({Kick:['ChatMessage']})).status).toBe('ok');
   const kickUser={...user,platform:'kick' as const};

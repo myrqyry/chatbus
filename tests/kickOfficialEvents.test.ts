@@ -54,3 +54,51 @@ describe('official Kick webhook intake',()=>{
   expect(toSocialSignal(e)).toMatchObject({event:{type:'gift-subscription'},measurements:{count:3},subscription:{phase:'gift'}});
  });
 });
+
+it('projects authenticated Kick alerts through verified native-room arbitration to the official SDK',async()=>{
+ const {createStreamerbotCompatibilityServer}=await import('../src/platforms/streamerbot/server');
+ const {createKickTransportArbiter}=await import('../src/platforms/kick/arbitration');
+ const {StreamerbotClient}=await import('@streamerbot/client');
+ const {vi}=await import('vitest');
+ const binding={channelName:'garden',broadcasterId:'1',nativeChannelId:'20'};
+ const server=await createStreamerbotCompatibilityServer({room:{platform:'kick',channelName:'garden',channelId:'20'},password:'fixture-only',port:0});
+ const arbiter=createKickTransportArbiter(binding);
+ arbiter.setNativeConnected(true);
+ arbiter.setOfficialCoverage(['channel.followed','channel.subscription.new','channel.subscription.renewal','channel.subscription.gifts']);
+ const events:ChatEvent[]=[];
+ const r=receiver(events);
+ const client=new StreamerbotClient({host:'127.0.0.1',port:server.port,password:'fixture-only',immediate:false,autoReconnect:false,logger:null});
+ const received:any[]=[];
+ const types=['Follow','Subscription','Resubscription','GiftSubscription','MassGiftSubscription'] as const;
+ const dates={created_at:timestamp,expires_at:'2026-12-27T22:00:00Z'};
+ const giftee={user_id:3,username:'owl'};
+ try{
+  for(const type of types)client.on('Kick.'+type as any,p=>received.push(p));
+  await client.connect();await vi.waitFor(()=>expect(client.authenticated).toBe(true));
+  await client.request({request:'Subscribe',events:{Kick:[...types]}});
+  const send=async(type:string,body:Record<string,unknown>,delivery:string)=>{
+   expect(await r.receive(frame(type,{broadcaster,...body},delivery))).toBe('accepted');
+   const event=events.at(-1)!;
+   const accepted=arbiter.accept('official',event);
+   expect(accepted?.channelId).toBe('20');
+   server.publish(event); // mismatched official ID must be refused
+   if(accepted){server.publish(accepted);server.publish(accepted);}
+  };
+  await send('channel.followed',{follower:actor},'follow');
+  await send('channel.subscription.new',{subscriber:actor,duration:1,...dates},'sub');
+  await send('channel.subscription.renewal',{subscriber:actor,duration:3,...dates},'resub');
+  await send('channel.subscription.gifts',{gifter:actor,giftees:[giftee],...dates},'single');
+  await send('channel.subscription.gifts',{gifter:{is_anonymous:true,user_id:null,username:null},giftees:[giftee,{user_id:4,username:'cat'}],...dates},'mass');
+  await send('channel.subscription.new',{subscriber:actor,duration:1},'missing-dates');
+  await send('channel.subscription.gifts',{gifter:actor,giftees:[{user_id:5}],...dates},'missing-recipient');
+  server.publish(normalizeKickEvent({type:'Subscription',data:{username:'fox',months:3}},{channelId:'20',channelName:'garden'})!);
+  await vi.waitFor(()=>expect(received.map(p=>p.event.type)).toEqual(types));
+  expect(received[0].data).toMatchObject({timestamp:new Date(now).toISOString(),user:{id:'2',login:'fox'}});
+  expect(received[1].data).toMatchObject({duration:1,subscribedAt:new Date(now).toISOString(),expiresAt:'2026-12-27T22:00:00.000Z'});
+  expect(received[2].data.duration).toBe(3);
+  expect(received[3].data).toMatchObject({isAnonymous:false,recipient:{id:'3',login:'owl'}});
+  expect(received[4].data).toMatchObject({isAnonymous:true,user:null,recipients:[{id:'3',login:'owl'},{id:'4',login:'cat'}]});
+  expect(received[0].data.user.role).toBeUndefined();
+  expect(received[0].data.user.isSubscribed).toBeUndefined();
+ }finally{await client.disconnect();await server.close();}
+});

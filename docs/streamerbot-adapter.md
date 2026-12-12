@@ -149,7 +149,7 @@ select rooms, submit events, send chat, invoke OBS actions or modify state.
 
 One explicit Twitch (default), Kick or YouTube room per listener. Supported
 modern events: Twitch.ChatMessage, ChatMessageDeleted, UserBanned,
-UserTimedOut, Follow, Sub, ReSub, GiftSub, Cheer, Raid and RewardRedemption; Kick.ChatMessage. Chat messages require an
+UserTimedOut, Follow, Sub, ReSub, GiftSub, Cheer, Raid and RewardRedemption; Kick.ChatMessage, Follow, Subscription, Resubscription, GiftSubscription and MassGiftSubscription. Chat messages require an
 explicit live origin, exact configured native channel login/ID and
 consistent message identity. Moderation and follows also require live
 provenance and exact room identity; missing required evidence is refused.
@@ -202,3 +202,19 @@ Schema references: [Sub](https://docs.streamer.bot/api/websocket/events/twitch/s
 [Cheer](https://docs.streamer.bot/api/websocket/events/twitch/cheer),
 [Raid](https://docs.streamer.bot/api/websocket/events/twitch/raid),
 [RewardRedemption](https://docs.streamer.bot/api/websocket/events/twitch/reward-redemption).
+
+Kick alert compatibility uses authenticated official webhook events and
+the host's existing verified broadcaster-to-native-channel binding.
+Public chat subscription notices lack stable actor/delivery identities
+and are not exported as alerts. Follow uses the provider event timestamp
+(or signed delivery timestamp when no creation timestamp is supplied).
+New/renewed subscriptions require actual duration and creation/expiration
+dates; gift output requires a complete unique recipient list of at most
+256 entries. A single recipient uses GiftSubscription; multiple use
+MassGiftSubscription, never both for the same delivery. Anonymous gifts
+retain a null gifter. Unknown numeric role values are omitted.
+See [Kick webhook payloads](https://github.com/KickEngineering/KickDevDocs/blob/main/events/event-types.md)
+and the Streamer.bot [subscription](https://docs.streamer.bot/api/websocket/events/kick/subscription)
+and [mass gift](https://docs.streamer.bot/api/websocket/events/kick/mass-gift-subscription)
+schemas. The test uses signed local fixtures, the actual receiver,
+transport arbiter and SDK; production webhook delivery is not verified.

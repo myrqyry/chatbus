@@ -19,6 +19,7 @@ export function normalizeKickOfficialEvent(type:string,payload:unknown,delivery:
  if(!channelId||channelId!==delivery.broadcasterId||!channelName||!Number.isSafeInteger(delivery.timestamp)||delivery.timestamp<0)return null;
  const base={id:delivery.id,platform:'kick' as const,channelId,channelName,origin:'live' as const,timestamp:time(p.created_at)??delivery.timestamp};
  const source='kick-webhook';
+ const subscribedAt=typeof p.created_at==='string'&&time(p.created_at)!==undefined?p.created_at:undefined;
  const expiresAt=typeof p.expires_at==='string'&&time(p.expires_at)!==undefined?p.expires_at:undefined;
  switch(type){
   case 'chat.message.sent':{
@@ -47,13 +48,16 @@ export function normalizeKickOfficialEvent(type:string,payload:unknown,delivery:
   }
   case 'channel.subscription.new':
   case 'channel.subscription.renewal':{
-   const user=person(p.subscriber);return user?{...base,type:'subscription',user,data:{source,subscriptionPhase:type.endsWith('.renewal')?'resub':'start',durationMonths:count(p.duration),expiresAt}}:null;
+   const user=person(p.subscriber);return user?{...base,type:'subscription',user,data:{source,subscriptionPhase:type.endsWith('.renewal')?'resub':'start',durationMonths:count(p.duration),subscribedAt,expiresAt}}:null;
   }
   case 'channel.subscription.gifts':{
    const anonymous=row(p.gifter).is_anonymous===true,user=person(p.gifter);
    if(!anonymous&&!user||!Array.isArray(p.giftees)||!p.giftees.length||p.giftees.length>10000)return null;
    if(!p.giftees.every(g=>!!id(row(g).user_id)))return null;
-   return {...base,type:'gift-subscription',user,data:{source,subscriptionPhase:'gift',anonymous,count:p.giftees.length,expiresAt}};
+   const recipients=p.giftees.length<=256?p.giftees.map(person):undefined;
+   const identities=recipients?.every(r=>r?.id&&r.username)&&new Set(recipients.map(r=>r!.id)).size===recipients.length
+    ?recipients.map(r=>({id:r!.id,username:r!.username})):undefined;
+   return {...base,type:'gift-subscription',user,data:{source,subscriptionPhase:'gift',anonymous,count:p.giftees.length,subscribedAt,expiresAt,...(identities?{recipients:identities}:{})}};
   }
   case 'channel.reward.redemption.updated':{
    const reward=row(p.reward),redemptionId=str(p.id),user=person(p.redeemer),status=p.status;

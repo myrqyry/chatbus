@@ -12,7 +12,7 @@ export interface CompatibilityOptions {
   origins?: readonly string[];
 }
 const twitchEvents = ['ChatMessage','ChatMessageDeleted','UserBanned','UserTimedOut','Follow','Sub','ReSub','GiftSub','Cheer','Raid','RewardRedemption'] as const;
-const kickEvents = ['ChatMessage'] as const;
+const kickEvents = ['ChatMessage','Follow','Subscription','Resubscription','GiftSubscription','MassGiftSubscription'] as const;
 const youtubeEvents = ['Message','SuperChat','SuperSticker','NewSponsor','MemberMileStone','UserBanned','UserTimedout'] as const;
 const sha = (value: string) => createHash('sha256').update(value).digest('base64');
 const record = (value: unknown): Record<string,unknown> | undefined =>
@@ -110,6 +110,35 @@ export function projectCompatibilityEvent(event: ChatEvent, room: CompatibilityR
       messageId:m.id,text:m.text,anonymous:false,isReply:!!m.replyToMessageId,
       reply:m.replyToMessageId?{msgId:m.replyToMessageId,userId:m.reply?.parentUserId,userLogin:m.reply?.parentUsername}:null,
       meta:{isTest:false,firstMessage:m.traits?.firstMessage,isHighlighted:m.traits?.highlighted}});
+  }
+  if(platform==='kick'){
+    // Public Kick notices lack stable delivery and actor identities. The
+    // official receiver supplies those and the host arbiter maps its
+    // broadcaster ID to the configured native room before publishing.
+    const data=record(event.data);
+    if(!validText(event.id,256)||data?.source!=='kick-webhook')return null;
+    const user=projectUser(event.user,'kick');
+    if(event.type==='follow')return user?frame('Follow',{user,timestamp:timeStamp}):null;
+    const subscribedAt=iso(data.subscribedAt),expiresAt=iso(data.expiresAt);
+    if(!subscribedAt||!expiresAt||Date.parse(expiresAt)<=Date.parse(subscribedAt))return null;
+    if(event.type==='subscription'){
+      const duration=data.durationMonths;
+      if(!user||typeof duration!=='number'||!Number.isSafeInteger(duration)||duration<=0||duration>2147483647)return null;
+      const type=data.subscriptionPhase==='start'?'Subscription':data.subscriptionPhase==='resub'?'Resubscription':null;
+      return type?frame(type,{user:{...user,isSubscribed:true},duration,subscribedAt,expiresAt}):null;
+    }
+    if(event.type==='gift-subscription'&&data.subscriptionPhase==='gift'){
+      if(typeof data.anonymous!=='boolean'||(!data.anonymous&&!user)||!Array.isArray(data.recipients)||
+         data.recipients.length<1||data.recipients.length>256||data.count!==data.recipients.length)return null;
+      const recipients=data.recipients.map(value=>{
+        const r=record(value);
+        return validText(r?.id,128)&&validText(r?.username,128)?{id:r.id,login:r.username,name:r.username,type:'kick',isSubscribed:true}:null;
+      });
+      if(recipients.some(r=>!r)||new Set(recipients.map(r=>r?.id)).size!==recipients.length)return null;
+      const fields={user:data.anonymous?null:user,isAnonymous:data.anonymous,subscribedAt,expiresAt};
+      return recipients.length===1?frame('GiftSubscription',{...fields,recipient:recipients[0]}):frame('MassGiftSubscription',{...fields,recipients});
+    }
+    return null;
   }
   if(platform!=='twitch')return null;
   const data=record(event.data)??{};
