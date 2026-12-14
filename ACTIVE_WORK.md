@@ -67,3 +67,30 @@ Windows loam-experiments/chatbus-npm.YMwNDD/
 myrqyry-chatbus-cli-0.1.0.tgz
 SHA256 0790f6c2004cf082701b8b7569f8c48a4e608ba148260f3c5b6f52006955beb0.
 No publish, push, trusted publisher setup or private Soma disclosure.
+
+### 2026-12-13 — npm release security preflight
+
+Reinstalled the exact staged CLI tarball in a fresh RAM-backed local
+consumer with scripts disabled. Registry npm audit --omit=dev reported
+zero known vulnerabilities for the resolved 31 packages at this check.
+Manifest license inventory: Chatbus ELv2, 28 MIT, one Apache-2.0 and
+one 0BSD package. Every installed manifest declared a license and none
+declared preinstall/install/postinstall scripts. This is a manifest
+inventory, not a legal opinion or exhaustive supply-chain review.
+Optional TikTok peer was not installed or audited in this configuration.
+
+Verified the five regular-file archive members and original SHA256.
+Pattern scan found no recognizable private keys, common provider token
+formats, credential-bearing URLs or local user storage paths; not a
+proof of absence of all secrets. Rebuilt in a distinct output directory;
+the resulting tarball was byte-identical. Actual installed version
+smoke passed. Receipts in Windows loam-experiments/chatbus-npm.YMwNDD/
+(release-audit.json, release-audit-lock.json, release-dependency-inventory.json,
+rebuild-pack.log). Temporary consumer removed.
+
+npm whoami did not establish an authenticated identity, and public
+registry lookup did not return a package version. Namespace ownership,
+account authorization and any trusted publishing configuration remain
+unverified. Release still requires deliberate publication approval and
+account setup; no registry publication, credential changes, push or
+private Soma publication. Linux only; Windows/macOS unqualified.
