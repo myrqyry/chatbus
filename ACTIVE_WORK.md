@@ -24,3 +24,25 @@ browser build. No actual webhook write, external live provider,
 global installation, active companion restart or push. Verification
 receipts under Windows loam-experiments/chatbus-cli.*; docs/cli.md is
 the current contract. No cross-platform/hosted CI qualification.
+
+### 2026-12-13 — CLI installation and live read qualification
+
+The built 09e4abd CLI was qualified against actual public transports
+without credentials or writes. Twitch IRC on myrqyry connected,
+received one live room-state signal and exited 0 after the 10-second
+deadline. No viewer message was observed. Kick lookup of myrqyry
+returned structured RESOURCE_NOT_FOUND (exit 4). On a known public
+Kick channel, connection succeeded and a replayed stream-online
+snapshot followed by four live message signals reached the exact
+five-event bound (exit 0). Only signal type and origin were retained
+in the public Kick capture. No YouTube/TikTok live qualification,
+no paid signing call or production webhook mutation.
+
+User-local executable links now exist: chatbus points to the checkout's
+dist/cli.mjs, soma-cli points to a verified copy of the staged 9aa18dc
+binary under ~/.local/opt/soma-cli/bin. Both are callable from /tmp,
+no global install or existing names replaced, no actual OBS profile
+written. Rebuild Chatbus after source changes; refresh the Soma
+installed copy after future native CLI builds. Added a real subprocess
+SIGTERM regression using the controlled IRC transport. Receipts remain
+on the Windows drive. No push.

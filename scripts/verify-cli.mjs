@@ -26,6 +26,27 @@ const packets=stream.stdout.trim().split('\n').map(JSON.parse);
 assert.equal(packets.at(-1).reason,'limit_reached');
 assert.equal(packets.at(-1).count,2);
 assert(packets.some(p=>p.event?.message?.text==='Hello fixture'&&p.event.origin==='live'));
+// A real subprocess receives SIGTERM while the controlled transport is connected.
+if(process.platform!=='win32'){
+ const result=await new Promise((resolve,reject)=>{
+  const p=spawn(process.execPath,['--import',fixture,cli,'listen','twitch-irc','garden','--duration','10000'],{env});
+  let out='',err='',signaled=false;
+  const timer=setTimeout(()=>{p.kill('SIGKILL');reject(Error('interrupt smoke timeout'));},5000);
+  p.stdout.on('data',b=>{
+   out+=b;
+   if(!signaled&&out.includes('"state":"connected"')){signaled=true;p.kill('SIGTERM');}
+  });
+  p.stderr.on('data',b=>err+=b);
+  p.on('error',e=>{clearTimeout(timer);reject(e);});
+  p.on('close',(code,signal)=>{clearTimeout(timer);resolve({code,signal,out,err,signaled});});
+ });
+ assert.equal(result.signaled,true);
+ assert.equal(result.code,130,result.out+result.err);
+ assert.equal(result.signal,null);
+ const rows=result.out.trim().split('\n').map(JSON.parse);
+ assert.equal(rows.filter(p=>p.type==='done').length,1);
+ assert.equal(rows.at(-1).reason,'signal');
+}
 const server=createServer((req,res)=>{
  assert.equal(req.url,'/api/chatbus/status');
  res.setHeader('Content-Type','application/json');res.end(JSON.stringify({available:true,protocol:1,platforms:['twitch']}));

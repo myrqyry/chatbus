@@ -157,3 +157,15 @@ frames through the existing transport. Webhook preview tests use controlled
 inventory and prove GET-only requests. No production webhook mutation,
 real live channel connection, account authorization, hosted CI or
 cross-platform executable qualification is claimed.
+
+A subsequent local public-transport smoke connected to Twitch IRC and
+received live room state, and connected to Kick and received live chat
+signals. Both stopped at their requested bounds. The executable
+contract also checks SIGTERM while connected on non-Windows hosts.
+These observations do not qualify every channel or the optional
+YouTube/TikTok transports.
+
+For a user-local install on POSIX, after building, link the executable
+from the checkout to an unused directory on PATH (for example
+~/.local/bin/chatbus). Keep the checkout and its installed dependencies;
+rebuild the bundle after updates. Do not overwrite an existing command.
