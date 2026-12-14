@@ -169,3 +169,50 @@ For a user-local install on POSIX, after building, link the executable
 from the checkout to an unused directory on PATH (for example
 ~/.local/bin/chatbus). Keep the checkout and its installed dependencies;
 rebuild the bundle after updates. Do not overwrite an existing command.
+
+## Independent npm distribution (prepared, not published)
+
+The development/library package @myrqyry/chatbus remains private in npm
+and retains its source exports for existing Git consumers. The separate
+CLI-only registry identity is @myrqyry/chatbus-cli. It has its own
+manifest and version in packaging/cli/package.json. It does not include
+Soma, OBS, the browser runtime, companion processes, development files,
+source maps or project-local instructions.
+
+Build and inspect the exact archive:
+
+    node scripts/pack-cli.mjs /absolute/output/directory
+    node scripts/verify-cli-package.mjs /absolute/output/directory/myrqyry-chatbus-cli-0.1.0.tgz
+
+The pack script builds the CLI, stages only five allowed files, verifies
+its embedded version and checks npm's dry-run and actual archive lists.
+The verifier checks the actual tarball and installs it with scripts
+disabled into a temporary POSIX npm prefix, exercises the installed
+command and the executable contract, then removes that prefix. It
+requires npm registry access for dependency resolution or a populated
+cache; no publishing credentials are needed. The test uses a POSIX
+host and does not establish Windows/macOS qualification.
+
+Install the reviewed tarball locally with:
+
+    npm install -g ./myrqyry-chatbus-cli-0.1.0.tgz
+
+After an intentional public publication, the registry command will be:
+
+    npm install -g @myrqyry/chatbus-cli
+
+Node 24+ remains required. The package includes only the first-party
+bundle; youtube-chat-next 3.1.0 is an external exact direct dependency.
+TikTok's pinned 2.4.0 driver is an optional peer, not installed by
+default. To opt in, install it into the same npm prefix. Transitive
+dependencies follow their own npm manifests; this is not a fully
+reproducible dependency lock for consumers. No install lifecycle scripts.
+No credentials or provider signing calls are required for install.
+
+Publication is a separate, explicitly approved action: review the
+archive, dependency/license/security reports and ownership of the npm
+scope, then configure trusted publishing or use an appropriately
+authorized account. Do not publish from the repository root, turn off
+its private flag or automatically publish on push. No registry account,
+trusted publisher, public version or release has been created by this
+local preparation.

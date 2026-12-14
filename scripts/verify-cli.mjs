@@ -2,7 +2,7 @@ import {strict as assert} from 'node:assert';
 import {spawn,spawnSync} from 'node:child_process';
 import {createServer} from 'node:http';
 import {fileURLToPath} from 'node:url';
-const cli=fileURLToPath(new URL('../dist/cli.mjs',import.meta.url));
+const cli=process.argv[2]??fileURLToPath(new URL('../dist/cli.mjs',import.meta.url));
 const fixture=fileURLToPath(new URL('../tests/fixtures/cli/irc-preload.mjs',import.meta.url));
 const env={...process.env,CHATBUS_ROBOT:'1',KICK_APP_ACCESS_TOKEN:''};
 function run(args,input='',code=0){

@@ -709,3 +709,5 @@ is public and may be consumed from source.
 ## Command-line interface
 
 The optional Node 24 CLI provides agent-friendly JSON/NDJSON for offline normalization, emotes, timeline, social signals, bounded live reads and explicitly confirmed Kick webhook provisioning. Build with `pnpm build:cli`, then run `node dist/cli.mjs schema`. See [the CLI contract and examples](docs/cli.md). Existing browser and companion builds remain separate.
+
+A separate npm CLI package, **@myrqyry/chatbus-cli**, is prepared locally without changing the existing library package or bundling other projects. See [independent npm distribution](docs/cli.md#independent-npm-distribution-prepared-not-published) for archive verification and installation. It has not been published to npm.

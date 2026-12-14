@@ -1,0 +1,38 @@
+{
+  "name": "@myrqyry/chatbus-cli",
+  "version": "0.1.0",
+  "description": "Standalone local Chatbus CLI for livestream chat, emotes, normalization and replay",
+  "license": "Elastic-2.0",
+  "type": "module",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/myrqyry/chatbus.git"
+  },
+  "engines": {
+    "node": ">=24"
+  },
+  "bin": {
+    "chatbus": "./cli.mjs"
+  },
+  "files": [
+    "cli.mjs",
+    "LICENSE",
+    "NOTICE",
+    "README.md"
+  ],
+  "dependencies": {
+    "youtube-chat-next": "3.1.0"
+  },
+  "peerDependencies": {
+    "tiktok-live-connector": "2.4.0"
+  },
+  "peerDependenciesMeta": {
+    "tiktok-live-connector": {
+      "optional": true
+    }
+  },
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org"
+  }
+}

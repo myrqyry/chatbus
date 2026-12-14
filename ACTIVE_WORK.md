@@ -46,3 +46,24 @@ written. Rebuild Chatbus after source changes; refresh the Soma
 installed copy after future native CLI builds. Added a real subprocess
 SIGTERM regression using the controlled IRC transport. Receipts remain
 on the Windows drive. No push.
+
+### 2026-12-13 — Separate installable distribution
+
+Mat clarified that products should remain independent unless coupling
+is required. Prepared a separate @myrqyry/chatbus-cli 0.1.0 npm artifact;
+root library manifest remains private, existing Git consumers unchanged.
+No Soma/OBS/browser/companion bundle. Staging allowlist: cli.mjs,
+package.json, README.md, LICENSE, NOTICE. Exact youtube-chat-next 3.1.0
+external dependency, optional tiktok-live-connector 2.4.0 peer. Node 24+,
+no installation lifecycle scripts. Scope availability/ownership is not
+proved by the public registry 404.
+
+RED absent staged manifest; GREEN npm pack dry-run/actual inventory,
+real isolated global-prefix npm install (31 packages), installed
+bin/version/doctor, optional driver absence, full executable contract
+passed. POSIX Linux only; no transitive dependency security audit or
+Windows/macOS qualification. Artifact and receipts:
+Windows loam-experiments/chatbus-npm.YMwNDD/
+myrqyry-chatbus-cli-0.1.0.tgz
+SHA256 0790f6c2004cf082701b8b7569f8c48a4e608ba148260f3c5b6f52006955beb0.
+No publish, push, trusted publisher setup or private Soma disclosure.
