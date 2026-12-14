@@ -705,3 +705,7 @@ Third-party packages, provider artwork, emotes, badges and service data retain
 their respective terms. See [NOTICE](NOTICE) for attribution and boundaries.
 The package's private flag prevents accidental npm publication; this repository
 is public and may be consumed from source.
+
+## Command-line interface
+
+The optional Node 24 CLI provides agent-friendly JSON/NDJSON for offline normalization, emotes, timeline, social signals, bounded live reads and explicitly confirmed Kick webhook provisioning. Build with `pnpm build:cli`, then run `node dist/cli.mjs schema`. See [the CLI contract and examples](docs/cli.md). Existing browser and companion builds remain separate.

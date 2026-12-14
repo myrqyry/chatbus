@@ -11,6 +11,8 @@ export interface KickSubscriptionOptions {
  events:readonly KickOfficialEventType[];
  fetcher?:typeof fetch;
  signal?:AbortSignal;
+ /** Read and validate current inventory without submitting a mutation. */
+ dryRun?:boolean;
 }
 /** Explicit one-shot reconciliation. No deletes, implicit grants, timers or blind POST retries. */
 export async function reconcileKickWebhookSubscriptions(options:KickSubscriptionOptions):Promise<{active:KickRegisteredSubscription[];missing:KickOfficialEventType[];created:KickRegisteredSubscription[]}>{
@@ -40,7 +42,7 @@ export async function reconcileKickWebhookSubscriptions(options:KickSubscription
  const missing=(active:KickRegisteredSubscription[])=>desired.filter(type=>!active.some(x=>x.type===type));
  let active=await list();const absent=missing(active);
  const before=new Set(active.map(row=>row.id)),receipts=new Map<string,KickOfficialEventType>();
- if(absent.length){
+ if(absent.length&&!options.dryRun){
   const result=await request('POST',{broadcaster_user_id:broadcaster,method:'webhook',events:absent.map(name=>({name,version:1}))});
   for(const row of result){
    if(row&&typeof row==='object'&&!row.error&&row.version===1&&absent.includes(row.name)&&typeof row.subscription_id==='string'&&/^[-A-Za-z0-9_]{1,128}$/.test(row.subscription_id)&&!before.has(row.subscription_id))receipts.set(row.subscription_id,row.name);
@@ -58,6 +60,8 @@ export interface KickRemoveSubscriptionOptions {
  ids:readonly string[];
  fetcher?:typeof fetch;
  signal?:AbortSignal;
+ /** Read and validate current inventory without submitting a mutation. */
+ dryRun?:boolean;
 }
 /** Inventory-gated, broadcaster-scoped deletion with readback. */
 export async function removeKickWebhookSubscriptions(options:KickRemoveSubscriptionOptions):Promise<{removed:string[];notOwned:string[];remaining:string[]}>{
@@ -80,7 +84,7 @@ export async function removeKickWebhookSubscriptions(options:KickRemoveSubscript
   return new Set(rows.filter(r=>r&&typeof r==='object'&&r.broadcaster_user_id===broadcaster&&r.method==='webhook'&&typeof r.id==='string').map(r=>r.id as string));
  };
  const before=await inventory(),owned=ids.filter(id=>before.has(id)),notOwned=ids.filter(id=>!before.has(id));
- if(!owned.length)return {removed:[],notOwned,remaining:[]};
+ if(options.dryRun||!owned.length)return {removed:[],notOwned,remaining:owned};
  const params=new URLSearchParams();for(const id of owned)params.append('id',id);
  const response=await request('DELETE',url+'?'+params);
  if(response.status!==204)throw Error('Unexpected Kick deletion response');

@@ -15,6 +15,15 @@ pnpm test        # vitest run
 
 Order: `typecheck` → `test`. CI (`verify.yml`): Node 24, `pnpm install --frozen-lockfile`, then same two commands. Build targets: `pnpm build:browser` (self-contained ESM) and `pnpm build:companion` (Node 24 entrypoints with external runtime dependencies). No lint/format scripts.
 
+## Standalone CLI
+
+See [CLI contract](docs/cli.md). Keep Node-only code in src/cli; no
+entrypoint imports into the browser bundle. After changing the CLI,
+run pnpm build:cli and node scripts/verify-cli.mjs as well as the normal
+gates. Use explicit bounded inputs, replay provenance, inventory-only
+dry runs, no credential diagnostics, and confirmation for all webhook
+mutations. Do not exercise actual live mutations as a test.
+
 ## Social evidence boundary
 
 - `src/social/signal.ts` exports the versioned, JSON-safe

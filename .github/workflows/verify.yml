@@ -28,6 +28,8 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm typecheck
       - run: pnpm test
+      - run: pnpm build:cli
+      - run: node scripts/verify-cli.mjs
       - run: pnpm build:browser
       - name: Refresh public Kick transport
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && github.repository == 'myrqyry/chatbus'
