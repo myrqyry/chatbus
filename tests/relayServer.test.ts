@@ -1,5 +1,6 @@
 // @vitest-environment node
 import {createServer} from 'node:http';
+import {connect as connectTcp} from 'node:net';
 import {afterEach,describe,it,expect,vi} from 'vitest';
 import {WebSocket} from 'ws';
 import {attachChatbusRelayServer} from '../src/relay/server';
@@ -232,6 +233,62 @@ describe('Chatbus relay server',()=>{
       await new Promise(resolve=>setImmediate(resolve));
       expect(connect).not.toHaveBeenCalled();
     }finally{ws.terminate();relay.close();}
+  });
+
+  it('rejects malformed upgrade URLs cleanly when sole listener and preserves host health',async()=>{
+    const connect=vi.fn(async()=>({close:vi.fn()}));
+    const server=createServer();servers.push(server);const port=await listen(server);
+    const relay=attachChatbusRelayServer({server,path:'/api/chatbus/live',resolveConnection:()=>({platform:'kick',options:{channel:'x'}}),connect});
+    try{
+      const sendRawUpgrade=(target:string)=>new Promise<string>((resolve,reject)=>{
+        const chunks:Buffer[]=[];
+        const sock=connectTcp({host:'127.0.0.1',port});
+        const timer=setTimeout(()=>{sock.destroy();reject(new Error('raw upgrade timeout'));},2000);
+        sock.once('error',err=>{clearTimeout(timer);reject(err);});
+        sock.on('data',chunk=>chunks.push(chunk));
+        sock.once('close',()=>{clearTimeout(timer);resolve(Buffer.concat(chunks).toString('utf8'));});
+        sock.write(`GET ${target} HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\nOrigin: http://127.0.0.1:${port}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n`);
+      });
+      const malformed=await sendRawUpgrade('//[');
+      expect(malformed).toMatch(/^HTTP\/1\.1 400 Bad Request\r\n/);
+      const protocolRelative=await sendRawUpgrade('//evil.example/api/chatbus/live');
+      expect(protocolRelative).toMatch(/^HTTP\/1\.1 400 Bad Request\r\n/);
+      expect(connect).not.toHaveBeenCalled();
+
+      // Host remains healthy for subsequent valid upgrades.
+      const ws=new WebSocket(`ws://127.0.0.1:${port}/api/chatbus/live`,{headers:{Origin:`http://127.0.0.1:${port}`}});
+      try{
+        const [ready]=await nextPackets(ws,1);
+        expect(ready).toEqual({type:'ready',protocol:1});
+      }finally{ws.terminate();}
+    }finally{relay.close();}
+  });
+
+  it('leaves malformed upgrade sockets intact when another upgrade listener is attached',async()=>{
+    const connect=vi.fn(async()=>({close:vi.fn()}));
+    const server=createServer();servers.push(server);const port=await listen(server);
+    const relay=attachChatbusRelayServer({server,path:'/api/chatbus/live',resolveConnection:()=>({platform:'kick',options:{channel:'x'}}),connect});
+    let siblingSawIntactSocket=false;
+    const sibling=(_req:unknown,socket:{destroyed:boolean;write:(s:string)=>void;destroy:()=>void})=>{
+      siblingSawIntactSocket=!socket.destroyed;
+      socket.write('HTTP/1.1 418 Teapot\r\nConnection: close\r\nContent-Length: 0\r\n\r\n');
+      socket.destroy();
+    };
+    server.on('upgrade',sibling);
+    try{
+      const response=await new Promise<string>((resolve,reject)=>{
+        const chunks:Buffer[]=[];
+        const sock=connectTcp({host:'127.0.0.1',port});
+        const timer=setTimeout(()=>{sock.destroy();reject(new Error('raw upgrade timeout'));},2000);
+        sock.once('error',err=>{clearTimeout(timer);reject(err);});
+        sock.on('data',chunk=>chunks.push(chunk));
+        sock.once('close',()=>{clearTimeout(timer);resolve(Buffer.concat(chunks).toString('utf8'));});
+        sock.write(`GET //[ HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n`);
+      });
+      expect(siblingSawIntactSocket).toBe(true);
+      expect(response).toMatch(/^HTTP\/1\.1 418 Teapot\r\n/);
+      expect(connect).not.toHaveBeenCalled();
+    }finally{server.off('upgrade',sibling);relay.close();}
   });
 
 });

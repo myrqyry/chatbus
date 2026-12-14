@@ -42,8 +42,18 @@ const sameOrigin = (req: IncomingMessage): boolean => {
     return (url.protocol === 'http:' || url.protocol === 'https:') && url.host === host;
   } catch { return false; }
 };
-const rejectUpgrade = (socket: Duplex, status = 403) => {
-  socket.write(`HTTP/1.1 ${status} Forbidden\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`);
+const parseUpgradePathname = (rawUrl: string | undefined): string | null => {
+  const target = rawUrl ?? '/';
+  if (target.startsWith('//')) return null;
+  try {
+    return new URL(target, 'http://localhost').pathname;
+  } catch { return null; }
+};
+const rejectUpgrade = (socket: Duplex, status = 403, reason = status === 400 ? 'Bad Request' : 'Forbidden') => {
+  if (socket.destroyed) return;
+  try {
+    socket.write(`HTTP/1.1 ${status} ${reason}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`);
+  } catch { /* Peer may already be gone. */ }
   socket.destroy();
 };
 const defaultConnect: RelayConnector = async (spec, callbacks) => {
@@ -141,7 +151,11 @@ export function attachResolvedChatbusRelayServer<Room>(options:
   });
 
   const onUpgrade = (req: IncomingMessage, socket: Duplex, head: Buffer) => {
-    const pathname = new URL(req.url ?? '/', 'http://localhost').pathname;
+    const pathname = parseUpgradePathname(req.url);
+    if (pathname === null) {
+      if (options.server.listenerCount('upgrade') === 1) rejectUpgrade(socket, 400, 'Bad Request');
+      return;
+    }
     if (pathname !== relayPath) return;
     if (!sameOrigin(req) || (options.authorizeUpgrade && !options.authorizeUpgrade(req))) { rejectUpgrade(socket); return; }
     wss.handleUpgrade(req, socket, head, ws => wss.emit('connection', ws, req));
