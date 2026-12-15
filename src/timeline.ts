@@ -47,23 +47,27 @@ const systemKind = (event: ChatEvent): string | undefined => dataString(event, '
 const normalizedName = (value: string | undefined): string | undefined =>
   value?.trim().toLowerCase() || undefined;
 
+const normalizedId = (value: string | undefined): string | undefined =>
+  value?.trim() || undefined;
+
 const eventChannelId = (event: ChatEvent): string | undefined =>
-  event.channelId ?? event.message?.channelId;
+  normalizedId(event.channelId) ?? normalizedId(event.message?.channelId);
 
 const eventChannelName = (event: ChatEvent): string | undefined =>
   event.channelName ?? event.message?.channelName;
 
-const sameChannel = (candidate: ChatEvent, mutation: ChatEvent): boolean => {
-  if (candidate.platform !== mutation.platform) return false;
+const sameChannel = (left: ChatEvent, right: ChatEvent): boolean => {
+  if (left.platform !== right.platform) return false;
 
-  const mutationId = eventChannelId(mutation);
-  const candidateId = eventChannelId(candidate);
-  if (mutationId) return candidateId === mutationId;
+  const leftId = eventChannelId(left);
+  const rightId = eventChannelId(right);
+  if (leftId && rightId) return leftId === rightId;
 
-  const mutationName = normalizedName(eventChannelName(mutation));
-  if (mutationName) return normalizedName(eventChannelName(candidate)) === mutationName;
+  const leftName = normalizedName(eventChannelName(left));
+  const rightName = normalizedName(eventChannelName(right));
+  if (leftName && rightName) return leftName === rightName;
 
-  return true;
+  return !leftId && !rightId && !leftName && !rightName;
 };
 
 const targetUserFrom = (event: ChatEvent): Partial<ChatUser> | undefined => {

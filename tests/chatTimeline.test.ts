@@ -145,4 +145,83 @@ describe('ChatTimeline', () => {
       channelId: 'a',
     }).map((entry) => entry.event.message?.id)).toEqual(['a2']);
   });
+
+  it('matches same-channel moderation when only one side carries channelId and preserves isolation on conflicts', () => {
+    const timeline = new ChatTimeline();
+    timeline.applyMany([
+      createTestMessageEvent({
+        platform: 'twitch', channelName: 'host', messageId: 'no-id-msg', userId: 'u1', username: 'viewer', timestamp: 1,
+      }),
+      createTestMessageEvent({
+        platform: 'twitch', channelId: '10', channelName: 'host', messageId: 'with-id-msg', userId: 'u2', username: 'other', timestamp: 2,
+      }),
+      createTestMessageEvent({
+        platform: 'twitch', channelId: '20', channelName: 'host', messageId: 'conflicting-id-msg', userId: 'u1', username: 'viewer', timestamp: 3,
+      }),
+      createTestMessageEvent({
+        platform: 'twitch', channelName: 'different', messageId: 'different-name-msg', userId: 'u1', username: 'viewer', timestamp: 4,
+      }),
+    ]);
+
+    // Deletion with channelId + channelName must delete a message that arrived with channelName only.
+    timeline.apply(createTestChatEvent('message-delete', {
+      platform: 'twitch', channelId: '10', channelName: 'HOST', timestamp: 10, data: { messageId: 'no-id-msg' },
+    }));
+    // Timeout with channelId + channelName must not cross into a conflicting channelId even with matching channelName.
+    timeline.apply(createTestChatEvent('user-timeout', {
+      platform: 'twitch', channelId: '10', channelName: 'host', timestamp: 11,
+      user: { platform: 'twitch', id: 'u1', username: 'viewer' },
+    }));
+    // Pending deletion arriving before a name-only message must still apply.
+    timeline.apply(createTestChatEvent('message-delete', {
+      platform: 'twitch', channelId: '10', channelName: 'host', timestamp: 12, data: { messageId: 'late-no-id' },
+    }));
+    timeline.apply(createTestMessageEvent({
+      platform: 'twitch', channelName: 'host', messageId: 'late-no-id', userId: 'u3', username: 'late', timestamp: 13,
+    }));
+    // Name-only ban must apply to message with channelId + matching channelName, but not to another channelName.
+    timeline.apply(createTestChatEvent('user-ban', {
+      platform: 'twitch', channelName: 'host', timestamp: 14,
+      user: { platform: 'twitch', id: 'u2', username: 'other' },
+    }));
+
+    const deletedById = Object.fromEntries(timeline.snapshot().map((entry) => [entry.event.message?.id, entry.deleted]));
+    expect(deletedById).toEqual({
+      'no-id-msg': true,
+      'with-id-msg': true,
+      'late-no-id': true,
+      'conflicting-id-msg': false,
+      'different-name-msg': false,
+    });
+  });
+
+  it('deduplicates messages symmetrically regardless of arrival order and isolates conflicting or disjoint channel scopes', () => {
+    const withId = createTestMessageEvent({
+      platform: 'twitch', channelId: '10', channelName: 'host', messageId: 'dup-1', timestamp: 10,
+    });
+    const nameOnly = createTestMessageEvent({
+      platform: 'twitch', channelName: 'HOST', messageId: 'dup-1', timestamp: 10,
+    });
+    const conflictingId = createTestMessageEvent({
+      platform: 'twitch', channelId: '20', channelName: 'host', messageId: 'dup-1', timestamp: 10,
+    });
+    const idOnly = createTestMessageEvent({
+      platform: 'twitch', channelId: '10', messageId: 'dup-1', timestamp: 10,
+    });
+    const unscoped = createTestMessageEvent({
+      platform: 'twitch', messageId: 'dup-1', timestamp: 10,
+    });
+
+    for (const pair of [[withId, nameOnly], [nameOnly, withId]]) {
+      const reduced = reduceChatEvents(pair);
+      expect(reduced).toHaveLength(1);
+      expect(reduced[0]?.event).toBe(pair[0]);
+    }
+    for (const pair of [[withId, conflictingId], [conflictingId, withId]]) {
+      expect(reduceChatEvents(pair)).toHaveLength(2);
+    }
+    for (const pair of [[idOnly, nameOnly], [nameOnly, idOnly], [idOnly, unscoped], [unscoped, idOnly]]) {
+      expect(reduceChatEvents(pair)).toHaveLength(2);
+    }
+  });
 });
