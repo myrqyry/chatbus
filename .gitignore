@@ -3,3 +3,7 @@ dist/
 coverage/
 docs/superpowers/
 /dist-browser/
+
+# meristem:local-ignore:start
+.meristem/local/
+# meristem:local-ignore:end

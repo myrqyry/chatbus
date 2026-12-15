@@ -93,6 +93,23 @@ const parseBadges = (value?: string) => (value ?? '').split(',').flatMap((pair) 
  * https://dev.twitch.tv/docs/chat/irc/#privmsg-twitch-tags
  */
 interface TwitchGifSpan {start:number;end:number;id:string;url:string}
+/** Twitch IRC emote/GIF ranges are zero-based inclusive Unicode code-point
+ * indices. JS string slicing is UTF-16 code-unit based, so astral
+ * characters (surrogate pairs) shift every later range. Map both endpoints
+ * through the code-point table before any slicing; drop out-of-bounds.
+ */
+const codePointUtf16Index=(text:string):number[]=>{
+  const table=[0];
+  let offset=0;
+  for(const ch of text){offset+=ch.length;table.push(offset);}
+  return table;
+};
+const mapRangeToUtf16=(
+  startCp:number,endCp:number,table:number[],
+):{start:number;end:number}|null=>{
+  if(startCp<0||endCp<startCp||endCp>=table.length-1)return null;
+  return {start:table[startCp]!,end:table[endCp+1]!-1};
+};
 const validTwitchGifUrl=(raw:string):boolean=>{
   if(raw.length>4096 || !raw.startsWith('https://'))return false;
   try{
@@ -102,7 +119,7 @@ const validTwitchGifUrl=(raw:string):boolean=>{
   }catch{return false;}
 };
 const twitchGifSpansFromTag=(
-  value:string|undefined,text:string,actionOffset:number,
+  value:string|undefined,incomingText:string,text:string,isAction:boolean,
 ):TwitchGifSpan[]=>{
   if(!value || value.length>16_384)return [];
   const found:TwitchGifSpan[]=[];
@@ -112,10 +129,14 @@ const twitchGifSpansFromTag=(
   for(const entry of entries){
     const match=/^(\d{1,6})-(\d{1,6})\|([a-zA-Z0-9_-]{1,128})\|(.+)$/u.exec(entry);
     if(!match)continue;
-    const start=Number(match[1])-actionOffset;
-    const end=Number(match[2])-actionOffset;
+    const startCp=Number(match[1]),endCp=Number(match[2]);
     const id=match[3]!,url=match[4]!;
-    if(start<0 || end<start || end>=text.length || !validTwitchGifUrl(url))continue;
+    // Match against the full incoming text, then shift into `text` coords.
+    const mapped=mapRangeToUtf16(startCp,endCp,codePointUtf16Index(incomingText));
+    if(!mapped || !validTwitchGifUrl(url))continue;
+    const base=isAction?8:0;
+    const start=mapped.start-base,end=mapped.end-base;
+    if(start<0||end>=text.length)continue;
     found.push({start,end,id,url});
   }
   // A malformed overlapping span cannot duplicate or remove content.
@@ -208,13 +229,23 @@ export function normalizeTwitchIrcFrame(
     const colon = item.indexOf(':');
     if (colon > 0) nativeEmotes[item.slice(0, colon)] = item.slice(colon + 1).split(',');
   }
+  // Emote tag offsets address the full incoming text (incl. the CTCP
+  // ACTION wrapper) in code points. Convert to UTF-16, then shift into
+  // `text` coordinates (wrapper is 8 BMP code units: \x01ACTION␣).
+  const inTable=codePointUtf16Index(incomingText);
+  const inCount=inTable.length-1;
   const emoteSpans=twitchEmoteSpansFromTag(nativeEmotes).flatMap(span => {
-    if(!isAction)return [span];
-    return span.start>=8 && span.end<incomingText.length-1
-      ? [{...span,start:span.start-8,end:span.end-8}]:[];
+    if(span.start<0||span.end<span.start||span.end>=inCount)return [];
+    if(isAction && (span.start<8||span.end>=inCount))return [];
+    const mapped=mapRangeToUtf16(span.start,span.end,inTable);
+    if(!mapped)return [];
+    const base=isAction?8:0;
+    const start=mapped.start-base,end=mapped.end-base;
+    if(start<0||end>=text.length)return [];
+    return [{...span,start,end}];
   });
   const gifs=command==='PRIVMSG'
-    ?twitchGifSpansFromTag(tags.gifs,text,isAction?8:0):[];
+    ?twitchGifSpansFromTag(tags.gifs,incomingText,text,isAction):[];
   // Feed normal stretches through the existing emote parser. Split only
   // at official GIF ranges, so text/emote/third-party ordering is preserved.
   const fragments:ChatFragment[]=[];

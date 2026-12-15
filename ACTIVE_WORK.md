@@ -1,96 +1,127 @@
-# Active work
+# Active work — chatbus (`@myrqyry/chatbus`)
 
-## 2026-12-13 — Chatbus headless robot CLI
+Outcome: Keep Chatbus a framework-neutral livestream-chat substrate
+(transport, normalization, emotes/fragments, lifecycle, timeline, replay)
+that apps render from; ship the standalone headless CLI as an independent,
+bounded, credential-safe tool without coupling it to renderer consumers.
 
-Implemented the supplied AI Studio CLI interface specification (paste
-SHA-256 b8bff6098e70d2be991e2f948d16814b7c783eea4be564d53623ee850f6429b0)
-against 4069eea. New isolated Node 24 entry and bin, no runtime dependency
-or library export change. Existing platform modules own parsing,
-projection, timeline and live connections. Kick subscription owners
-gain a GET-only dryRun option; real mutations still require explicit
-confirmation and existing readback. Offline Kick normalization overwrites
-the legacy live origin with replay. Existing event provenance retained.
-Explicit stdin only; all listener modes have a default deadline.
-Safe own-property projection, named credential field redaction and
-generic upstream diagnostics; not a universal secret scanner.
+End-state acceptance / done condition:
+- Library and CLI both pass `pnpm typecheck` then `pnpm test` on the exact
+  tree being claimed; CLI changes also pass `pnpm build:cli` +
+  `node scripts/verify-cli.mjs`.
+- No library export, browser-bundle isolation, or social-signal wire
+  regression; Noita/Sketchy pins advance only on verified commits.
+- The `@myrqyry/chatbus-cli` npm publication happens only with explicit
+  approval (never inferred from builds or tests).
 
-RED absent CLI; subsequent red/green covered nested projection,
-multi-frame normalization and schema metadata. Eight CLI tests, 525
-total tests in 86 files, strict typecheck, CLI/browser/companion builds,
-executable smoke including actual loopback HTTP and controlled IRC
-transport. Preview tests verify GET-only and broadcaster ownership.
-CI now builds and smoke-tests the executable before the unchanged
-browser build. No actual webhook write, external live provider,
-global installation, active companion restart or push. Verification
-receipts under Windows loam-experiments/chatbus-cli.*; docs/cli.md is
-the current contract. No cross-platform/hosted CI qualification.
+Why it matters: Chatbus is substrate other overlays/products pin by Git
+commit. A silent normalization, timeline, or wire-field change breaks
+consumers downstream; a credential-leaking or unbounded CLI read would
+turn a diagnostic tool into a liability.
 
-### 2026-12-13 — CLI installation and live read qualification
+Current state (verified slices):
+- **Branch context (committed, not dirty):** `main` is 6 commits ahead of
+  `origin/main`: `09e4abd` (standalone robot CLI + bounded live reads),
+  `5cacb39` (CLI interruption + public-read qualification tests),
+  `be8facc` (independent CLI npm distribution prep), `ef1ab43` (npm
+  release preflight evidence), `ffde60e` (relay malformed-upgrade guard),
+  `00177c0` (timeline symmetric partial-ID channel matching).
+- **Current working tree (dirty, no staged changes):**
+  `.gitignore` + `AGENTS.md` (Meristem substrate block from
+  `meristem-init` adoption, 2026-12-15), untracked `.meristem/`
+  (canonical files, `.meristem/local/` ignored lane),
+  `src/platforms/twitch/irc.ts` (code-point→UTF-16 range mapping fix,
+  +47/−13 approx.), and `tests/twitchIrc.test.ts` (+43 lines: astral
+  code-point emote/GIF mapping, CTCP ACTION astral case, OOB guard).
+- **Verification state on the current tree (2026-12-15, observed):**
+  `pnpm typecheck` passes; `pnpm test` passes 530/530 (86 files).
+  Regression proven both ways: with `irc.ts` reverted to HEAD the astral
+  test fails (1/19 in-file, surrogate-split fragments); with the fix it
+  passes, and every pre-existing BMP/CTCP-ACTION/GIF test still passes.
+  Fix mechanism: Twitch IRC `emotes`/`gifs` offsets are code-point indices
+  into the full incoming text; both spans are mapped through a
+  code-point→UTF-16 table, then shifted by the 8-unit CTCP ACTION prefix
+  into `text` coordinates; out-of-bounds ranges are dropped. Note: the
+  first implementation attempt double-subtracted the ACTION offset
+  (regressed the BMP ACTION test) — the shipped version converts once.
+- **Historical evidence (earlier tree, not current-tree proof):** the
+  2026-12-13 CLI implementation reported 8 CLI tests / 525 tests in
+  86 files, strict typecheck, CLI/browser/companion builds, executable
+  smoke (loopback HTTP + controlled IRC), live-read qualification
+  (Twitch IRC quiet exit, Kick RESOURCE_NOT_FOUND + bounded event stream),
+  user-local `chatbus`/`soma-cli` links, isolated npm install (31 pkgs),
+  and a zero-vulnerability `npm audit` preflight. Staged tarball SHA256
+  `0790f6c2…69beb0`; full receipts live in the Windows
+  `loam-experiments/chatbus-cli.*` / `chatbus-npm.YMwNDD/` dirs.
+  `docs/cli.md` is the CLI contract. Linux/POSIX only; Windows/macOS and
+  hosted-CI qualification remain open.
 
-The built 09e4abd CLI was qualified against actual public transports
-without credentials or writes. Twitch IRC on myrqyry connected,
-received one live room-state signal and exited 0 after the 10-second
-deadline. No viewer message was observed. Kick lookup of myrqyry
-returned structured RESOURCE_NOT_FOUND (exit 4). On a known public
-Kick channel, connection succeeded and a replayed stream-online
-snapshot followed by four live message signals reached the exact
-five-event bound (exit 0). Only signal type and origin were retained
-in the public Kick capture. No YouTube/TikTok live qualification,
-no paid signing call or production webhook mutation.
+Remaining accepted scope / status:
+- Twitch IRC astral fix: committed with the Meristem substrate and pushed
+  to `origin/main` (see Current state); consumer pin advances still require
+  a deliberate decision per overlay. Do not treat this note as proof a pin
+  moved.
+- Decide and record the next release step for `@myrqyry/chatbus-cli`
+  (publish vs hold): npm namespace ownership, account authorization, and
+  trusted-publishing config are still unverified; `npm whoami` established
+  no identity. No publication, push, or credential change without explicit
+  approval.
+- Reconcile stale root `AGENTS.md` (export list `AGENTS.md:5`, `src/` list
+  `AGENTS.md:6`, missing `src/relay/AGENTS.md` nested note) against
+  `package.json`; details in `.meristem/PROJECT.md` "Open structural
+  uncertainty".
 
-User-local executable links now exist: chatbus points to the checkout's
-dist/cli.mjs, soma-cli points to a verified copy of the staged 9aa18dc
-binary under ~/.local/opt/soma-cli/bin. Both are callable from /tmp,
-no global install or existing names replaced, no actual OBS profile
-written. Rebuild Chatbus after source changes; refresh the Soma
-installed copy after future native CLI builds. Added a real subprocess
-SIGTERM regression using the controlled IRC transport. Receipts remain
-on the Windows drive. No push.
+Locked decisions:
+- Products stay independent unless coupling is required (stated, 2026-12-13):
+  separate `@myrqyry/chatbus-cli` artifact; root library manifest stays
+  `private: true`; no Soma/OBS/browser/companion bundle.
+- CLI stays isolated Node 24 (`src/cli`, `bin.chatbus` → `dist/cli.mjs`);
+  the browser bundle never imports Node-only entrypoints; existing platform
+  modules own parsing/projection/timeline/live connections.
+- Social evidence stays a pure, versioned `toSocialSignal(ChatEvent)`
+  projection — no transports, classification, model calls, or identity
+  merging; `origin: 'live'` only at authenticated transport boundaries.
+- Kick webhook mutations are GET-only under `dryRun`; real writes require
+  explicit confirmation + readback. CLI reads are explicitly bounded
+  (stdin-only, deadline defaults, credential-field redaction).
 
-### 2026-12-13 — Separate installable distribution
+Constraints / do-not-regress:
+- Gate order is always `pnpm typecheck` → `pnpm test`; CLI edits add
+  `pnpm build:cli` + `node scripts/verify-cli.mjs`. Historical pass counts
+  never substitute for a current-tree run.
+- Contracts in `docs/` + code outrank `README` examples. Wire-field changes
+  need Veyax's `apps/api/test_sena_social.py` + WebSocket suite too.
+- Never exercise live webhook mutations as a test; never add credential
+  diagnostics to the CLI. Do not advance Noita/Sketchy pins to unverified
+  commits.
+- Canonical `.meristem/*.md` and this file stay commit-safe: no secrets,
+  raw conversations, local paths, or machine state (use `.meristem/local/`).
 
-Mat clarified that products should remain independent unless coupling
-is required. Prepared a separate @myrqyry/chatbus-cli 0.1.0 npm artifact;
-root library manifest remains private, existing Git consumers unchanged.
-No Soma/OBS/browser/companion bundle. Staging allowlist: cli.mjs,
-package.json, README.md, LICENSE, NOTICE. Exact youtube-chat-next 3.1.0
-external dependency, optional tiktok-live-connector 2.4.0 peer. Node 24+,
-no installation lifecycle scripts. Scope availability/ownership is not
-proved by the public registry 404.
+Current objective:
+Decide the npm publication step (namespace/account/trusted-publishing
+setup, then publish or hold). The npm publication decision stays
+explicitly pending approval; nothing is published or pinned by the astral
+fix commit.
 
-RED absent staged manifest; GREEN npm pack dry-run/actual inventory,
-real isolated global-prefix npm install (31 packages), installed
-bin/version/doctor, optional driver absence, full executable contract
-passed. POSIX Linux only; no transitive dependency security audit or
-Windows/macOS qualification. Artifact and receipts:
-Windows loam-experiments/chatbus-npm.YMwNDD/
-myrqyry-chatbus-cli-0.1.0.tgz
-SHA256 0790f6c2004cf082701b8b7569f8c48a4e608ba148260f3c5b6f52006955beb0.
-No publish, push, trusted publisher setup or private Soma disclosure.
+Verification:
+- Done now (observed, current tree): `pnpm typecheck` ok;
+  `pnpm test` 530/530 pass (86 files); focused `tests/twitchIrc.test.ts`
+  19/19 pass; prior-revision control: HEAD `irc.ts` fails the astral test
+  (18/19), fixed file passes (19/19). Doctor ready (structural only).
+- Still needed: a real-client/OBS-renderer smoke has NOT been run for this
+  fix (no live Twitch astral capture replayed through a consumer); for
+  CLI-affecting changes also `pnpm build:cli` + verify script (not run —
+  this change touches only `irc.ts` parsing).
+- Historical (pre-fix tree): CLI/browser/companion builds, executable and
+  live-read smoke, isolated install + audit preflight (see above).
 
-### 2026-12-13 — npm release security preflight
-
-Reinstalled the exact staged CLI tarball in a fresh RAM-backed local
-consumer with scripts disabled. Registry npm audit --omit=dev reported
-zero known vulnerabilities for the resolved 31 packages at this check.
-Manifest license inventory: Chatbus ELv2, 28 MIT, one Apache-2.0 and
-one 0BSD package. Every installed manifest declared a license and none
-declared preinstall/install/postinstall scripts. This is a manifest
-inventory, not a legal opinion or exhaustive supply-chain review.
-Optional TikTok peer was not installed or audited in this configuration.
-
-Verified the five regular-file archive members and original SHA256.
-Pattern scan found no recognizable private keys, common provider token
-formats, credential-bearing URLs or local user storage paths; not a
-proof of absence of all secrets. Rebuilt in a distinct output directory;
-the resulting tarball was byte-identical. Actual installed version
-smoke passed. Receipts in Windows loam-experiments/chatbus-npm.YMwNDD/
-(release-audit.json, release-audit-lock.json, release-dependency-inventory.json,
-rebuild-pack.log). Temporary consumer removed.
-
-npm whoami did not establish an authenticated identity, and public
-registry lookup did not return a package version. Namespace ownership,
-account authorization and any trusted publishing configuration remain
-unverified. Release still requires deliberate publication approval and
-account setup; no registry publication, credential changes, push or
-private Soma publication. Linux only; Windows/macOS unqualified.
+Open uncertainty:
+- Twitch IRC code-point semantics are adopted from the RED-capture test
+  premise + JS string behavior, not yet confirmed against an upstream spec
+  citation or a real captured frame with astral text before an emote.
+  Existing BMP behavior is unchanged either way (table is identity on BMP).
+  Flagged, not resolved — confirm with a live capture when available.
+- Next step for the unpublished CLI release: publication approval, account
+  /namespace setup, and Windows/macOS qualification path are all unstated.
+- Root `AGENTS.md` staleness (exports, `src/` list, relay nested note) —
+  reconcile deliberately, do not silently normalize.

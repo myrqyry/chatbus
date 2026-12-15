@@ -116,6 +116,49 @@ describe('Twitch IRC exact parser and normalized events', () => {
       .toMatchObject([{type:'media',text:label,url}]);
   });
 
+  it('maps Twitch IRC code-point emote and GIF ranges to UTF-16 boundaries across astral Unicode',()=>{
+    const url=`https://${['media1','giphy','com'].join('.')}/media/party1/giphy.gif?cid=ok`;
+    const thirdParty={PogU:{id:'pogu',code:'PogU',provider:'7tv' as const,zeroWidth:false,url:`https://${['cdn','example'].join('.')}/pogu.webp`}};
+    // Code points: 0='🔥', 1='🔥', 2=' ', 3..7='Kappa', 8=' ', 9..12='PogU'
+    const emoteLine='@id=astral-1;emotes=25:3-7 :viewer!viewer@tmi.twitch.tv PRIVMSG #host :🔥🔥 Kappa PogU';
+    const emoteFragments=normalizeTwitchIrcFrame(parse(emoteLine),{channel:'host',emotes:thirdParty})?.message?.fragments;
+    expect(emoteFragments).toEqual([
+      {type:'text',text:'🔥🔥 '},
+      expect.objectContaining({type:'emote',text:'Kappa',emote:expect.objectContaining({id:'25',code:'Kappa'})}),
+      {type:'text',text:' '},
+      {type:'emote',text:'PogU',emote:thirdParty.PogU,overlays:[],modifiers:[]},
+    ]);
+
+    // Code points: 0='🔥', 1=' ', 2..10='[🎉 Party]', 11=' ', 12..16='Kappa'
+    const gifLine='@id=astral-2;emotes=25:12-16;gifs=2-10|party1|'+url+
+      ' :viewer!viewer@tmi.twitch.tv PRIVMSG #host :🔥 [🎉 Party] Kappa';
+    const gifFragments=normalizeTwitchIrcFrame(parse(gifLine),{channel:'host'})?.message?.fragments;
+    expect(gifFragments).toEqual([
+      {type:'text',text:'🔥 '},
+      {type:'media',mediaType:'gif',text:'[🎉 Party]',id:'party1',url,alt:'[🎉 Party]'},
+      {type:'text',text:' '},
+      expect.objectContaining({type:'emote',text:'Kappa',emote:expect.objectContaining({id:'25',code:'Kappa'})}),
+    ]);
+
+    // CTCP ACTION with astral prefix: 0..7='\x01ACTION ', 8='🔥', 9=' ', 10..14='Kappa', 15=' ', 16..18='[🎉]'
+    const actionLine='@id=astral-3;emotes=25:10-14;gifs=16-18|party1|'+url+
+      ' :viewer!viewer@tmi.twitch.tv PRIVMSG #host :\x01ACTION 🔥 Kappa [🎉]\x01';
+    const actionEvent=normalizeTwitchIrcFrame(parse(actionLine),{channel:'host'});
+    expect(actionEvent?.message?.traits?.messageType).toBe('action');
+    expect(actionEvent?.message?.fragments).toEqual([
+      {type:'text',text:'🔥 '},
+      expect.objectContaining({type:'emote',text:'Kappa',emote:expect.objectContaining({id:'25',code:'Kappa'})}),
+      {type:'text',text:' '},
+      {type:'media',mediaType:'gif',text:'[🎉]',id:'party1',url,alt:'[🎉]'},
+    ]);
+
+    // Out-of-bounds code-point ranges must not slip past UTF-16 length inflation.
+    const oobLine='@id=astral-4;emotes=25:2-3;gifs=2-3|party1|'+url+
+      ' :viewer!viewer@tmi.twitch.tv PRIVMSG #host :🔥🔥';
+    expect(normalizeTwitchIrcFrame(parse(oobLine),{channel:'host'})?.message?.fragments)
+      .toEqual([{type:'text',text:'🔥🔥'}]);
+  });
+
   it('rejects channel spoofing and command-string matches in text', () => {
     expect(normalizeTwitchIrcFrame(parse(privmsg().replace('PRIVMSG #host', 'PRIVMSG #other')), { channel: 'host' })).toBeNull();
     expect(normalizeTwitchIrcFrame(parse(':viewer!x@y NOTICE #host :PRIVMSG fake'), { channel: 'host' })).toBeNull();
