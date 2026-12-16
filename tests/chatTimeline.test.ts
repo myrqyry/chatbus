@@ -4,6 +4,10 @@ import {
   createTestChatEvent,
   createTestMessageEvent,
   reduceChatEvents,
+  channelIdentityOf,
+  messageKeyOf,
+  sameChannelIdentity,
+  timelineDeletionWindow,
 } from '../src/index';
 
 describe('ChatTimeline', () => {
@@ -262,4 +266,36 @@ describe('ChatTimeline', () => {
     const byId = Object.fromEntries(timeline.snapshot().map((e) => [e.event.message?.id, e.deleted]));
     expect(byId).toEqual({ 'mod-msg': false, 'target-msg': true });
   });
+});
+
+describe('typed channel identity and deletion windows',()=>{
+ it('messageKeyOf keeps channel identity platform-scoped and id-authoritative',()=>{
+  const a=createTestMessageEvent({platform:'twitch',channelId:'10',channelName:'Host',messageId:'m',timestamp:1});
+  const b=createTestMessageEvent({platform:'twitch',channelName:'host',messageId:'m',timestamp:1});
+  const c=createTestMessageEvent({platform:'kick',channelId:'10',channelName:'host',messageId:'m',timestamp:1});
+  const ka=messageKeyOf(a)!,kb=messageKeyOf(b)!,kc=messageKeyOf(c)!;
+  expect(sameChannelIdentity(ka.channel,kb.channel)).toBe(true);
+  expect(sameChannelIdentity(ka.channel,kc.channel)).toBe(false);
+  expect(channelIdentityOf(a)).toEqual({platform:'twitch',channelId:'10',channelName:'Host'});
+ });
+
+ it('derives bounded timeout windows and classifies late-arriving messages',()=>{
+  const timeline=new ChatTimeline();
+  // timeout 60s at t=1000 for user u1
+  const timeout=createTestChatEvent('user-timeout',{
+   platform:'twitch',channelId:'c',timestamp:1000,user:{platform:'twitch',id:'u1',username:'bad'},
+   data:{durationSeconds:60},
+  });
+  const window=timelineDeletionWindow(timeout)!;
+  expect(window).toMatchObject({reason:'user-timeout',fromMs:1000,toMs:61000});
+  timeline.apply(timeout);
+  // message arriving with timestamp inside the window is hidden even though it arrives later
+  const inside=createTestMessageEvent({platform:'twitch',channelId:'c',messageId:'inside',userId:'u1',timestamp:2000});
+  timeline.apply(inside);
+  expect(timeline.snapshot().find(e=>e.event.message?.id==='inside')?.deleted).toBe(true);
+  // message after the window expires stays visible
+  const after=createTestMessageEvent({platform:'twitch',channelId:'c',messageId:'after',userId:'u1',timestamp:62000});
+  timeline.apply(after);
+  expect(timeline.snapshot().find(e=>e.event.message?.id==='after')?.deleted).toBe(false);
+ });
 });

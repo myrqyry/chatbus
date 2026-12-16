@@ -1,6 +1,20 @@
 import type { ChatEvent, ChatPlatform, ChatUser } from './types/chat';
+import {
+  channelIdentityOf,
+  deletionWindowMatches,
+  messageKeyOf,
+  normalizedChannelId,
+  normalizedChannelName,
+  sameChannelIdentity,
+  timelineDeletionWindow,
+  type ChannelIdentity,
+  type DeletionWindow,
+  type MessageKey,
+} from './identity/channelIdentity';
 
 export const DEFAULT_CHAT_TIMELINE_LIMIT = 100;
+
+export type { ChannelIdentity, DeletionWindow, MessageKey } from './identity/channelIdentity';
 
 export type ChatTimelineDeletionReason =
   | 'message-delete'
@@ -44,11 +58,8 @@ const dataString = (event: ChatEvent, key: string): string | undefined => {
 
 const systemKind = (event: ChatEvent): string | undefined => dataString(event, 'kind');
 
-const normalizedName = (value: string | undefined): string | undefined =>
-  value?.trim().toLowerCase() || undefined;
-
-const normalizedId = (value: string | undefined): string | undefined =>
-  value?.trim() || undefined;
+const normalizedName = normalizedChannelName;
+const normalizedId = normalizedChannelId;
 
 const eventChannelId = (event: ChatEvent): string | undefined =>
   normalizedId(event.channelId) ?? normalizedId(event.message?.channelId);
@@ -56,19 +67,8 @@ const eventChannelId = (event: ChatEvent): string | undefined =>
 const eventChannelName = (event: ChatEvent): string | undefined =>
   event.channelName ?? event.message?.channelName;
 
-const sameChannel = (left: ChatEvent, right: ChatEvent): boolean => {
-  if (left.platform !== right.platform) return false;
-
-  const leftId = eventChannelId(left);
-  const rightId = eventChannelId(right);
-  if (leftId && rightId) return leftId === rightId;
-
-  const leftName = normalizedName(eventChannelName(left));
-  const rightName = normalizedName(eventChannelName(right));
-  if (leftName && rightName) return leftName === rightName;
-
-  return !leftId && !rightId && !leftName && !rightName;
-};
+const sameChannel = (left: ChatEvent, right: ChatEvent): boolean =>
+  sameChannelIdentity(channelIdentityOf(left), channelIdentityOf(right));
 
 const targetUserFrom = (event: ChatEvent): Partial<ChatUser> | undefined => {
   // Producers put the moderated user in data.targetUserId/targetUsername and,
@@ -197,8 +197,13 @@ export function reduceChatTimeline(
 
   // One native message can arrive via both a chat notice and the ordinary
   // message feed. Keep the first delivery, scoped to its actual channel.
-  if (event.message?.id && entries.some((entry) =>
-    entry.event.message?.id === event.message?.id && sameChannel(entry.event, event))) {
+  const key = messageKeyOf(event);
+  if (key && entries.some((entry) => {
+    const existing = messageKeyOf(entry.event);
+    return existing !== undefined &&
+      existing.messageId === key.messageId &&
+      sameChannelIdentity(existing.channel, key.channel);
+  })) {
     return trimToLimit(entries, limit);
   }
 
@@ -237,6 +242,10 @@ export class ChatTimeline {
   // A deletion can precede the message it targets. Bound pending mutations
   // independently from the renderable timeline; no timers or global state.
   private pendingMessageDeletes: ChatEvent[] = [];
+  // Interval-based moderation windows. Visibility is derived from these so
+  // late/out-of-order deliveries (and snapshots) are classified consistently
+  // instead of mutating one event at a time.
+  private deletionWindows: DeletionWindow[] = [];
 
   constructor(options: ChatTimelineOptions = {}) {
     this.limit = normalizeLimit(options.limit);
@@ -255,7 +264,17 @@ export class ChatTimeline {
       }
     }
 
+    const window = timelineDeletionWindow(event);
+    if (window) {
+      this.deletionWindows.push(window);
+      if (this.deletionWindows.length > this.limit * 2) {
+        this.deletionWindows.shift();
+      }
+      this.applyWindowsToEntries();
+    }
+
     this.entries = reduceChatTimeline(this.entries, event, { limit: this.limit });
+    if (window) this.applyWindowsToEntries();
 
     if (event.message?.id && isRenderableTimelineEvent(event)) {
       const pendingIndex = this.pendingMessageDeletes.findIndex((deletion) =>
@@ -267,7 +286,34 @@ export class ChatTimeline {
         const [pending] = this.pendingMessageDeletes.splice(pendingIndex, 1);
         this.entries = reduceChatTimeline(this.entries, pending!, { limit: this.limit });
       }
+      this.applyWindowsToEntries();
     }
+  }
+
+  private applyWindowsToEntries(): void {
+    if (!this.deletionWindows.length) return;
+    this.entries = this.entries.map((entry) => {
+      if (entry.deleted || !entry.event.message) return entry;
+      const window = this.deletionWindows.find((candidate) =>
+        deletionWindowMatches(
+          candidate,
+          entry.event.platform,
+          channelIdentityOf(entry.event),
+          entry.event.message?.user?.id,
+          entry.event.message?.user?.username,
+          entry.event.timestamp,
+        ));
+      if (!window) return entry;
+      return {
+        ...entry,
+        deleted: true,
+        deletion: {
+          reason: window.reason,
+          timestamp: window.fromMs,
+          ...(window.eventId ? { eventId: window.eventId } : {}),
+        },
+      };
+    });
   }
 
   apply(event: ChatEvent): ChatTimelineEntry[] {
@@ -284,6 +330,7 @@ export class ChatTimeline {
     // A snapshot cannot represent unseen deletions; never carry pending
     // mutations from a previous, unrelated timeline across restore.
     this.pendingMessageDeletes = [];
+    this.deletionWindows = [];
     const sorted = entries.map((entry) => ({
       ...entry,
       deletion: entry.deletion ? { ...entry.deletion } : undefined,
@@ -307,5 +354,6 @@ export class ChatTimeline {
   clear(): void {
     this.entries = [];
     this.pendingMessageDeletes = [];
+    this.deletionWindows = [];
   }
 }

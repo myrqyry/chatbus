@@ -1,5 +1,6 @@
 import { fetchSevenTvEmoteSet, type SevenTvPlatform } from '../emotes/sevenTv';
 import { mergeCandidates } from '../emotes/registry';
+import { createGenerationClock } from '../network/generation';
 import type { EmoteCandidate, EmoteSet } from '../types/emotes';
 import type { SevenTvDispatch } from './types';
 
@@ -141,11 +142,10 @@ export class SevenTvEntitlementStore {
   private readonly loadEmoteSet: (emoteSetId: string) => Promise<EmoteCandidate[]>;
   private readonly byId = new Map<string, SevenTvEntitlement>();
   private readonly personalSets = new Map<string, EmoteCandidate[]>();
-  // Per-set generations bumped whenever that set's entitlement references
+  // Per-set generation clock bumped whenever that set's entitlement references
   // change. A load started before the bump is stale and must not overwrite a
   // snapshot installed by a later grant (live.ts issues overlapping dispatches).
-  private entitlementSeq = 0;
-  private readonly setRevisions = new Map<string, number>();
+  private readonly setGenerations = createGenerationClock();
 
   constructor(options: SevenTvEntitlementStoreOptions) {
     this.platform = options.platform;
@@ -178,7 +178,7 @@ export class SevenTvEntitlementStore {
 
   async refreshEmoteSet(emoteSetId: string): Promise<EmoteCandidate[]> {
     if (!this.hasEmoteSetReference(emoteSetId)) return [];
-    const revisionAtStart = this.setRevisions.get(emoteSetId) ?? 0;
+    const generationAtStart = this.setGenerations.current(emoteSetId);
     const candidates = (await this.loadEmoteSet(emoteSetId)).map((candidate) => ({
       ...candidate,
       scope: 'user' as const,
@@ -187,7 +187,7 @@ export class SevenTvEntitlementStore {
     // A revoke+regrant (or any newer reference change for this set) that
     // happened while this load was in flight makes these candidates stale:
     // never clobber the snapshot installed by the newer grant.
-    if ((this.setRevisions.get(emoteSetId) ?? 0) !== revisionAtStart) {
+    if (!this.setGenerations.isCurrent(emoteSetId, generationAtStart)) {
       const current = this.personalSets.get(emoteSetId);
       return current ? [...current] : [];
     }
@@ -256,10 +256,9 @@ export class SevenTvEntitlementStore {
 
     for (const id of removedEmoteSetIds) {
       this.personalSets.delete(id);
-      this.setRevisions.delete(id);
     }
     for (const id of addedEmoteSetIds) {
-      this.setRevisions.set(id, ++this.entitlementSeq);
+      this.setGenerations.bump(id);
     }
 
     const loadErrors: SevenTvEntitlementLoadError[] = [];

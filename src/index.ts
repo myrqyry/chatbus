@@ -99,6 +99,9 @@ export {
 } from './identity/sevenTv';
 export { clearSevenTvPaintV4Cache, fetchSevenTvPaintV4Detailed } from './identity/sevenTvV4';
 export { fetchJson, fetchWithTimeout, isAbortError } from './network/fetch';
+export { createGenerationClock } from './network/generation';
+export type { GenerationClock } from './network/generation';
+export { asRecord, asRecordOrEmpty, recordString } from './util/record';
 export { resolveTwitchUserId } from './emotes/twitch';
 export { clearTwitchAvatarCache, fetchTwitchUserAvatar, fetchTwitchUserIdentity } from './identity/twitchAvatar';
 export type { TwitchPublicIdentity } from './identity/twitchAvatar';
@@ -149,7 +152,17 @@ export type {
   ChatTimelineEntry,
   ChatTimelineOptions,
   ChatTimelineSnapshotOptions,
+  ChannelIdentity,
+  DeletionWindow,
+  MessageKey,
 } from './timeline';
+export {
+  channelIdentityOf,
+  deletionWindowMatches,
+  messageKeyOf,
+  sameChannelIdentity,
+  timelineDeletionWindow,
+} from './identity/channelIdentity';
 
 export {
   ChatEventRecorder,

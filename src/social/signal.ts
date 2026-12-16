@@ -1,4 +1,5 @@
 import {validateBitsLeaderboard,type BitsLeaderboardEvidence} from '../platforms/twitch/bits-leaderboard';
+import { asRecordOrEmpty as record } from '../util/record';
 import type { ChatEvent, ChatEventType, ChatPlatform, ChatUser, HypeTrainPhase } from '../types/chat';
 
 /** JSON-only evidence handoff to social consumers. Stable on the wire as v1. */
@@ -87,8 +88,25 @@ const boundedText = (candidate: unknown, limit: number): string | undefined =>
   typeof candidate === 'string' && candidate.trim()
     ? candidate.trim().slice(0, limit) : undefined;
 
-const record = (value:unknown):Record<string,unknown> =>
-  value && typeof value==='object' && !Array.isArray(value) ? value as Record<string,unknown> : {};
+interface TextFieldSpec { key: string; max: number; as?: string }
+/** Declaratively project present+non-empty bounded text fields from a source object. */
+const pickText = (source: Record<string, unknown>, specs: readonly TextFieldSpec[]): Record<string, string> => {
+  const out: Record<string, string> = {};
+  for (const { key, max, as } of specs) {
+    const value = boundedText(source[key], max);
+    if (value) out[as ?? key] = value;
+  }
+  return out;
+};
+/** Declaratively project nonnegative integer fields from a source object. */
+const pickCount = (source: Record<string, unknown>, specs: readonly { key: string; as?: string }[]): Record<string, number> => {
+  const out: Record<string, number> = {};
+  for (const { key, as } of specs) {
+    const value = nonnegativeCount(source[key]);
+    if (value !== undefined) out[as ?? key] = value;
+  }
+  return out;
+};
 function moneyEvidence(value:unknown):MoneyEvidence|undefined {
   const row=record(value),amount=nonnegativeCount(row.value),decimalPlaces=nonnegativeCount(row.decimal_places),currency=typeof row.currency==='string'?row.currency:undefined;
   if(amount===undefined||decimalPlaces===undefined||decimalPlaces>9||!currency||!/^([A-Z]{3})$/.test(currency))return undefined;
@@ -224,9 +242,13 @@ export function toSocialSignal(
   const message = event.message;
   const hypeTrain=event.type==='hype-train'?hypeEvidence(data):undefined;
   const engagement=engagementEvidence(event.type,data);
-  const otherId=boundedText(data.otherId,128),otherName=boundedText(data.otherName,64),direction=data.direction;
-  const shoutout:SocialSignalV1['shoutout']=event.type==='shoutout'&&otherId&&otherName&&(direction==='received'||direction==='sent')
-    ?{direction,channelId:otherId,channelName:otherName,...(boundedText(data.displayName,64)?{displayName:boundedText(data.displayName,64)}:{})}:undefined;
+  const shoutoutText = pickText(data, [
+    { key: 'otherId', max: 128 },
+    { key: 'otherName', max: 64 },
+  ]);
+  const direction=data.direction;
+  const shoutout:SocialSignalV1['shoutout']=event.type==='shoutout'&&shoutoutText.otherId&&shoutoutText.otherName&&(direction==='received'||direction==='sent')
+    ?{direction,channelId:shoutoutText.otherId,channelName:shoutoutText.otherName,...pickText(data,[{key:'displayName',max:64}])}:undefined;
   const durationSeconds=nonnegativeCount(data.durationSeconds),startedAtMs=typeof data.startedAt==='string'?Date.parse(data.startedAt):NaN;
   const adBreak:SocialSignalV1['adBreak']=event.type==='ad-break'?{
     ...(durationSeconds!==undefined&&durationSeconds>0?{durationSeconds}:{}),
@@ -242,20 +264,35 @@ export function toSocialSignal(
   }:undefined;
   const gift=record(data.kickGift),giftAmount=nonnegativeCount(gift.amount);
   const kickGift:SocialSignalV1['kickGift']=event.platform==='kick'&&event.type==='donation'&&giftAmount!==undefined&&giftAmount>0?{
-    amount:giftAmount,...(boundedText(gift.name,100)?{name:boundedText(gift.name,100)}:{}),...(boundedText(gift.type,64)?{type:boundedText(gift.type,64)}:{}),
-    ...(boundedText(gift.tier,64)?{tier:boundedText(gift.tier,64)}:{}),...(boundedText(gift.quote,240)?{quote:boundedText(gift.quote,240)}:{}),
-    ...(nonnegativeCount(gift.pinnedSeconds)!==undefined?{pinnedSeconds:nonnegativeCount(gift.pinnedSeconds)}:{})
+    amount:giftAmount,
+    ...pickText(gift, [
+      { key: 'name', max: 100 }, { key: 'type', max: 64 },
+      { key: 'tier', max: 64 }, { key: 'quote', max: 240 },
+    ]),
+    ...pickCount(gift, [{ key: 'pinnedSeconds' }]),
   }:undefined;
+  const streamText = pickText(data, [
+    { key: 'streamId', max: 128, as: 'id' },
+    { key: 'title', max: 200 },
+  ]);
+  const streamStartedMs = dateMs(data.startedAt);
+  const streamEndedMs = dateMs(data.endedAt);
   const stream:SocialSignalV1['stream']=event.type==='stream-online'||event.type==='stream-offline'?{
-    live:event.type==='stream-online',...(boundedText(data.streamId,128)?{id:boundedText(data.streamId,128)}:{}),
-    ...(boundedText(data.title,200)?{title:boundedText(data.title,200)}:{}),
-    ...(dateMs(data.startedAt)!==undefined?{startedAtMs:dateMs(data.startedAt)}:{}),
-    ...(dateMs(data.endedAt)!==undefined?{endedAtMs:dateMs(data.endedAt)}:{})
+    live:event.type==='stream-online',...streamText,
+    ...(streamStartedMs!==undefined?{startedAtMs:streamStartedMs}:{}),
+    ...(streamEndedMs!==undefined?{endedAtMs:streamEndedMs}:{}),
   }:undefined;
-  const pinId=boundedText(data.messageId,128),pinText=boundedText(data.text,500),pinUser=boundedText(data.username,64);
+  const pinFields = pickText(data, [
+    { key: 'messageId', max: 128 }, { key: 'text', max: 500 }, { key: 'username', max: 64 },
+  ]);
+  const pinId = pinFields.messageId;
   const pin:SocialSignalV1['pin']=event.platform==='kick'||event.platform==='twitch'?
-    event.type==='message-pin'&&pinId&&pinText&&pinUser?{phase:'set',messageId:pinId,text:pinText,username:pinUser,...(boundedText(data.pinnedBy,64)?{pinnedBy:boundedText(data.pinnedBy,64)}:{}),...(nonnegativeCount(data.expiresAtMs)!==undefined?{expiresAtMs:nonnegativeCount(data.expiresAtMs)}:{})}:
-    event.type==='message-unpin'||event.type==='message-delete'&&pinId?{phase:'remove',...(pinId?{messageId:pinId}:{})}:undefined:undefined;
+    event.type==='message-pin'&&pinFields.messageId&&pinFields.text&&pinFields.username
+      ?{phase:'set',messageId:pinFields.messageId,text:pinFields.text,username:pinFields.username,
+        ...pickText(data,[{key:'pinnedBy',max:64}]),
+        ...pickCount(data,[{key:'expiresAtMs'}])}
+      :event.type==='message-unpin'||event.type==='message-delete'&&pinId
+        ?{phase:'remove',...(pinId?{messageId:pinId}:{})}:undefined:undefined;
   const cheer:SocialSignalV1['cheer']=event.type==='cheer'&&(typeof data.anonymous==='boolean'||quote)?{...(typeof data.anonymous==='boolean'?{anonymous:data.anonymous}:{}),...(quote?{quote}:{})}:undefined;
   return {
     schemaVersion: 1,
