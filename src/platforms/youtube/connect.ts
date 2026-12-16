@@ -256,8 +256,10 @@ export async function connectYouTubeChat(options: YouTubeConnectOptions): Promis
         const params = new URLSearchParams({
           part: 'id,snippet,authorDetails',
           liveChatId: liveChat.liveChatId,
-          maxResults: String(Math.min(2000, Math.max(200, options.maxResults ?? 500))),
-          profileImageSize: String(Math.min(720, Math.max(16, options.profileImageSize ?? 88))),
+          // Non-finite caller values (NaN/Infinity) must fall back to defaults,
+          // not be serialized onto the wire via Math.min/Math.max propagation.
+          maxResults: String(Math.min(2000, Math.max(200, Number.isFinite(options.maxResults) ? options.maxResults! : 500))),
+          profileImageSize: String(Math.min(720, Math.max(16, Number.isFinite(options.profileImageSize) ? options.profileImageSize! : 88))),
         });
         if (pageToken) params.set('pageToken', pageToken);
         const response = await request('/liveChat/messages', params, credentials, controller.signal);

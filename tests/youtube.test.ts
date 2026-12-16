@@ -501,3 +501,22 @@ it('reports one disconnect when the caller aborts an active poll',async()=>{
   expect(states.mock.calls.filter(c=>c[0]==='disconnected')).toHaveLength(1);
  }finally{vi.unstubAllGlobals();}
 });
+
+it('never serializes non-finite maxResults/profileImageSize onto the wire',async()=>{
+ const urls:string[]=[];
+ vi.stubGlobal('fetch',vi.fn(async(url:string)=>{urls.push(String(url));return Response.json({nextPageToken:'n',pollingIntervalMillis:60000,items:[]});}));
+ try{
+  for(const bad of [Number.NaN,Number.POSITIVE_INFINITY,-Infinity]){
+   const before = urls.length;
+   const connection=await connectYouTubeChat({liveChatId:'chat',apiKey:'fixture',maxResults:bad,profileImageSize:bad,onEvent:()=>undefined});
+   try{
+    await vi.waitFor(()=>expect(urls.length).toBeGreaterThan(before));
+    const url = new URL(urls[before]!);
+    expect(url.searchParams.get('maxResults')).toBe('500');
+    expect(url.searchParams.get('profileImageSize')).toBe('88');
+    expect(urls[before]).not.toContain('NaN');
+    expect(urls[before]).not.toContain('Infinity');
+   }finally{connection.close();}
+  }
+ }finally{vi.unstubAllGlobals();}
+});

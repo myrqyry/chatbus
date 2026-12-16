@@ -224,4 +224,42 @@ describe('ChatTimeline', () => {
       expect(reduceChatEvents(pair)).toHaveLength(2);
     }
   });
+
+  it('consumes a pending deletion so a later delivery reusing the ID is not suppressed', () => {
+    const timeline = new ChatTimeline({ limit: 2 });
+    timeline.apply(createTestChatEvent('message-delete', {
+      id: 'del-1', platform: 'twitch', channelId: 'c1', channelName: 'host',
+      timestamp: 1, data: { messageId: 'm1' },
+    }));
+    timeline.apply(createTestMessageEvent({
+      platform: 'twitch', channelId: 'c1', channelName: 'host', messageId: 'm1', timestamp: 2,
+    }));
+    expect(timeline.snapshot().find((e) => e.event.message?.id === 'm1')?.deleted).toBe(true);
+    timeline.apply(createTestMessageEvent({
+      platform: 'twitch', channelId: 'c1', channelName: 'host', messageId: 'm2', timestamp: 3,
+    }));
+    timeline.apply(createTestMessageEvent({
+      platform: 'twitch', channelId: 'c1', channelName: 'host', messageId: 'm3', timestamp: 4,
+    }));
+    expect(timeline.snapshot().map((e) => e.event.message?.id)).not.toContain('m1');
+    timeline.apply(createTestMessageEvent({
+      platform: 'twitch', channelId: 'c1', channelName: 'host', messageId: 'm1', timestamp: 5,
+    }));
+    expect(timeline.snapshot().find((e) => e.event.message?.id === 'm1')?.deleted).toBe(false);
+  });
+
+  it('prefers data.targetUserId over the event actor for timeout/ban targeting', () => {
+    const timeline = new ChatTimeline();
+    timeline.applyMany([
+      createTestMessageEvent({ platform: 'twitch', channelId: 'c', messageId: 'mod-msg', userId: 'mod-1', username: 'mod', timestamp: 1 }),
+      createTestMessageEvent({ platform: 'twitch', channelId: 'c', messageId: 'target-msg', userId: 'u-target', username: 'bad', timestamp: 2 }),
+    ]);
+    timeline.apply(createTestChatEvent('user-ban', {
+      platform: 'twitch', channelId: 'c', timestamp: 3,
+      user: { platform: 'twitch', id: 'mod-1', username: 'mod' },
+      data: { targetUserId: 'u-target', targetUsername: 'bad', moderator: { id: 'mod-1', username: 'mod' } },
+    }));
+    const byId = Object.fromEntries(timeline.snapshot().map((e) => [e.event.message?.id, e.deleted]));
+    expect(byId).toEqual({ 'mod-msg': false, 'target-msg': true });
+  });
 });

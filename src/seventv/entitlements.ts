@@ -141,6 +141,11 @@ export class SevenTvEntitlementStore {
   private readonly loadEmoteSet: (emoteSetId: string) => Promise<EmoteCandidate[]>;
   private readonly byId = new Map<string, SevenTvEntitlement>();
   private readonly personalSets = new Map<string, EmoteCandidate[]>();
+  // Per-set generations bumped whenever that set's entitlement references
+  // change. A load started before the bump is stale and must not overwrite a
+  // snapshot installed by a later grant (live.ts issues overlapping dispatches).
+  private entitlementSeq = 0;
+  private readonly setRevisions = new Map<string, number>();
 
   constructor(options: SevenTvEntitlementStoreOptions) {
     this.platform = options.platform;
@@ -173,11 +178,19 @@ export class SevenTvEntitlementStore {
 
   async refreshEmoteSet(emoteSetId: string): Promise<EmoteCandidate[]> {
     if (!this.hasEmoteSetReference(emoteSetId)) return [];
+    const revisionAtStart = this.setRevisions.get(emoteSetId) ?? 0;
     const candidates = (await this.loadEmoteSet(emoteSetId)).map((candidate) => ({
       ...candidate,
       scope: 'user' as const,
     }));
     if (this.signal?.aborted || !this.hasEmoteSetReference(emoteSetId)) return [];
+    // A revoke+regrant (or any newer reference change for this set) that
+    // happened while this load was in flight makes these candidates stale:
+    // never clobber the snapshot installed by the newer grant.
+    if ((this.setRevisions.get(emoteSetId) ?? 0) !== revisionAtStart) {
+      const current = this.personalSets.get(emoteSetId);
+      return current ? [...current] : [];
+    }
     this.personalSets.set(emoteSetId, candidates);
     return [...candidates];
   }
@@ -241,7 +254,13 @@ export class SevenTvEntitlementStore {
     const addedEmoteSetIds = [...afterSetIds].filter((id) => !beforeSetIds.has(id)).sort();
     const removedEmoteSetIds = [...beforeSetIds].filter((id) => !afterSetIds.has(id)).sort();
 
-    for (const id of removedEmoteSetIds) this.personalSets.delete(id);
+    for (const id of removedEmoteSetIds) {
+      this.personalSets.delete(id);
+      this.setRevisions.delete(id);
+    }
+    for (const id of addedEmoteSetIds) {
+      this.setRevisions.set(id, ++this.entitlementSeq);
+    }
 
     const loadErrors: SevenTvEntitlementLoadError[] = [];
     const loadedEmoteSetIds: string[] = [];

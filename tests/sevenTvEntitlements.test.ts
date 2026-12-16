@@ -261,3 +261,43 @@ it('does not retain a personal set after its last entitlement is revoked during 
  await grant;
  expect(store.emoteSetCandidates('personal-set')).toEqual([]);
 });
+
+it('does not let a stale overlapping load overwrite a revoke+regrant snapshot',async()=>{
+ const staleCandidate=sevenTvCandidateFromActiveEmote(activeEmote('StaleEmote'),'user')!;
+ const freshCandidate=sevenTvCandidateFromActiveEmote(activeEmote('FreshEmote'),'user')!;
+ let releaseStale!: (value: never[]) => void;
+ let loadCalls=0;
+ const store=new SevenTvEntitlementStore({platform:'twitch',loadEmoteSet:vi.fn((async()=>{
+   loadCalls+=1;
+   if(loadCalls===1)return new Promise<never[]>((resolve)=>{releaseStale=resolve;});
+   return [freshCandidate];
+ }) as never)});
+ const first=store.applyDispatch(entitlementDispatch('entitlement.create','EMOTE_SET','personal-set'));
+ await store.applyDispatch(entitlementDispatch('entitlement.delete','EMOTE_SET','personal-set'));
+ await store.applyDispatch(entitlementDispatch('entitlement.create','EMOTE_SET','personal-set'));
+ expect(store.emoteSetCandidates('personal-set').map((c)=>c.code)).toEqual(['FreshEmote']);
+ releaseStale([staleCandidate] as never);
+ await first;
+ expect(store.emoteSetCandidates('personal-set').map((c)=>c.code)).toEqual(['FreshEmote']);
+});
+
+it('does not let a stale direct refreshEmoteSet overwrite a revoke+regrant snapshot',async()=>{
+ const staleCandidate=sevenTvCandidateFromActiveEmote(activeEmote('StaleEmote'),'user')!;
+ const freshCandidate=sevenTvCandidateFromActiveEmote(activeEmote('FreshEmote'),'user')!;
+ let releaseStale!: (value: never[]) => void;
+ let calls=0;
+ const store=new SevenTvEntitlementStore({platform:'twitch',loadEmoteSet:vi.fn((async()=>{
+   calls+=1;
+   if(calls===2)return new Promise<never[]>((resolve)=>{releaseStale=resolve;});
+   return [freshCandidate];
+ }) as never)});
+ await store.applyDispatch(entitlementDispatch('entitlement.create','EMOTE_SET','personal-set'));
+ expect(store.emoteSetCandidates('personal-set').map((c)=>c.code)).toEqual(['FreshEmote']);
+ const staleRefresh=store.refreshEmoteSet('personal-set');
+ await store.applyDispatch(entitlementDispatch('entitlement.delete','EMOTE_SET','personal-set'));
+ await store.applyDispatch(entitlementDispatch('entitlement.create','EMOTE_SET','personal-set'));
+ expect(store.emoteSetCandidates('personal-set').map((c)=>c.code)).toEqual(['FreshEmote']);
+ releaseStale([staleCandidate] as never);
+ await staleRefresh;
+ expect(store.emoteSetCandidates('personal-set').map((c)=>c.code)).toEqual(['FreshEmote']);
+});

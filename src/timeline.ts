@@ -71,10 +71,14 @@ const sameChannel = (left: ChatEvent, right: ChatEvent): boolean => {
 };
 
 const targetUserFrom = (event: ChatEvent): Partial<ChatUser> | undefined => {
-  if (event.user?.id || event.user?.username) return event.user;
+  // Producers put the moderated user in data.targetUserId/targetUsername and,
+  // when an actor is known, the moderator in event.user — never read the
+  // actor as the deletion target when explicit target fields are present.
   const id = dataString(event, 'targetUserId');
   const username = dataString(event, 'targetUsername');
-  return id || username ? { platform: event.platform, id, username: username ?? '' } : undefined;
+  if (id || username) return { platform: event.platform, id, username: username ?? '' };
+  if (event.user?.id || event.user?.username) return event.user;
+  return undefined;
 };
 
 const sameUser = (candidate: ChatUser, target: Partial<ChatUser>): boolean => {
@@ -254,10 +258,14 @@ export class ChatTimeline {
     this.entries = reduceChatTimeline(this.entries, event, { limit: this.limit });
 
     if (event.message?.id && isRenderableTimelineEvent(event)) {
-      const pending = this.pendingMessageDeletes.find((deletion) =>
+      const pendingIndex = this.pendingMessageDeletes.findIndex((deletion) =>
         dataString(deletion, 'messageId') === event.message?.id && sameChannel(event, deletion));
-      if (pending) {
-        this.entries = reduceChatTimeline(this.entries, pending, { limit: this.limit });
+      if (pendingIndex !== -1) {
+        // Consume the pending deletion: it targeted this delivery. Leaving it
+        // buffered would suppress/delete a later, unrelated delivery that
+        // reuses the same message ID after this entry has been evicted.
+        const [pending] = this.pendingMessageDeletes.splice(pendingIndex, 1);
+        this.entries = reduceChatTimeline(this.entries, pending!, { limit: this.limit });
       }
     }
   }
