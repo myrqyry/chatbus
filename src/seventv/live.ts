@@ -335,6 +335,8 @@ export async function connectSevenTvLive(
     if (stopped) return;
 
     for (const emoteSetIdToRemove of result.removedEmoteSetIds) {
+      // A newer dispatch can restore a reference while the store is loading.
+      if (entitlementStore.hasEmoteSetReference(emoteSetIdToRemove)) continue;
       if (!personalSetSubscriptions.delete(emoteSetIdToRemove)) continue;
       if (emoteSetIdToRemove !== emoteSetId) {
         socket.unsubscribe(objectSubscription('emote_set.update', emoteSetIdToRemove));

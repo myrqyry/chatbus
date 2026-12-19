@@ -4,6 +4,7 @@ import {
   createTestChatEvent,
   createTestMessageEvent,
   reduceChatEvents,
+  reduceChatTimeline,
   channelIdentityOf,
   messageKeyOf,
   sameChannelIdentity,
@@ -298,4 +299,42 @@ describe('typed channel identity and deletion windows',()=>{
   timeline.apply(after);
   expect(timeline.snapshot().find(e=>e.event.message?.id==='after')?.deleted).toBe(false);
  });
+});
+
+describe('chat clear replay bounds', () => {
+  const scope = { platform: 'twitch', channelId: 'room' } as const;
+  const msg = (messageId: string, timestamp: number, userId = 'victim', username = 'victim') =>
+    createTestMessageEvent({ ...scope, messageId, timestamp, userId, username });
+
+  it.each(['chat-clear', 'chat-clear-user'])('treats %s as a cutoff, not a future suppression window', (kind) => {
+    const clear = createTestChatEvent('system', {
+      ...scope, id: 'clear', timestamp: 20, data: { kind, targetUserId: 'victim' },
+    });
+    const lateNew = msg('already-newer', 21);
+    const events = [msg('existing-old', 10), lateNew, clear, msg('late-old', 19),
+      msg('at-clear', 20), msg('new', 22)];
+    expect(reduceChatEvents(events).map((entry) => [entry.event.id, entry.deleted])).toEqual([
+      ['existing-old', true], ['late-old', true], ['at-clear', true],
+      ['already-newer', false], ['new', false],
+    ]);
+    expect(reduceChatTimeline(reduceChatTimeline([], lateNew), clear)[0]?.deleted).toBe(false);
+  });
+
+  it.each([
+    [{ targetUserId: 'victim' }, '', 'moderator', 'victim', 'victim'],
+    [{ targetUsername: 'victim' }, 'mod-id', '', 'victim', 'victim'],
+  ] as const)('never fills a partial target from the moderator: %j', (target, modId, modName, victimId, victimName) => {
+    const timeline = new ChatTimeline();
+    timeline.apply(createTestChatEvent('system', {
+      ...scope, timestamp: 20, user: { platform: 'twitch', id: 'mod-id', username: 'moderator' },
+      data: { kind: 'chat-clear-user', ...target },
+    }));
+    timeline.applyMany([
+      msg('moderator-before', 19, modId, modName), msg('victim-before', 19, victimId, victimName),
+      msg('moderator-after', 21, modId, modName),
+    ]);
+    expect(timeline.snapshot().map((entry) => [entry.event.id, entry.deleted])).toEqual([
+      ['moderator-before', false], ['victim-before', true], ['moderator-after', false],
+    ]);
+  });
 });

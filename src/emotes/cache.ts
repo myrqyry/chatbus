@@ -1,4 +1,5 @@
 import type { EmoteFetchResult } from '../types/emotes';
+import { asRecord } from '../util/record';
 
 const CACHE_VERSION = 'v4';
 // Keep the pre-rename storage prefix so existing browser caches survive the Chatbus rename.
@@ -47,7 +48,7 @@ export const readCachedEmotes = (channel: string): EmoteFetchResult | null => {
   try {
     const entry = JSON.parse(raw) as { timestamp: number; result: EmoteFetchResult };
     if (!entry.timestamp || Date.now() - entry.timestamp >= CACHE_DURATION_MS) return null;
-    if (!entry.result || typeof entry.result.emotes !== 'object') return null;
+    if (!entry.result || !asRecord(entry.result.emotes)) return null;
     return { ...entry.result, fromCache: true };
   } catch { return null; }
 };

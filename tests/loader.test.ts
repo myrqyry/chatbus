@@ -31,6 +31,26 @@ describe('fetchChannelEmotesDetailed', () => {
     vi.restoreAllMocks();
   });
 
+  it.each([{ emotes: null }, { emotes: [] }])('recovers from a corrupt emote catalog ($emotes)', async ({ emotes }) => {
+    const channel = 'corrupt-emote-catalog';
+    clearCachedEmotes(channel);
+    vi.stubGlobal('localStorage', {
+      getItem: (key: string) => key.endsWith(channel)
+        ? JSON.stringify({ timestamp: Date.now(), result: { complete: true, emotes } }) : null,
+    });
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => successfulProviderFetch(input));
+    vi.stubGlobal('fetch', fetchMock);
+    try {
+      const result = await fetchChannelEmotesDetailed(channel);
+      expect(result).toMatchObject({ fromCache: false, complete: true });
+      expect(fetchMock).toHaveBeenCalled();
+      expect(result.emotes.NEWGLOBAL).toBeDefined();
+    } finally {
+      clearCachedEmotes(channel);
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('shares the underlying request while allowing one consumer to abort', async () => {
     let resolveUser: ((response: Response) => void) | undefined;
     const fetchMock = vi.fn((input: RequestInfo | URL) => {

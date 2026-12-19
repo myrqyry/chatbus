@@ -2,6 +2,8 @@ import type { ChatEvent, ChatPlatform, ChatUser } from './types/chat';
 import {
   channelIdentityOf,
   deletionWindowMatches,
+  isChatClear,
+  moderationTarget,
   messageKeyOf,
   normalizedChannelId,
   normalizedChannelName,
@@ -69,17 +71,6 @@ const eventChannelName = (event: ChatEvent): string | undefined =>
 
 const sameChannel = (left: ChatEvent, right: ChatEvent): boolean =>
   sameChannelIdentity(channelIdentityOf(left), channelIdentityOf(right));
-
-const targetUserFrom = (event: ChatEvent): Partial<ChatUser> | undefined => {
-  // Producers put the moderated user in data.targetUserId/targetUsername and,
-  // when an actor is known, the moderator in event.user — never read the
-  // actor as the deletion target when explicit target fields are present.
-  const id = dataString(event, 'targetUserId');
-  const username = dataString(event, 'targetUsername');
-  if (id || username) return { platform: event.platform, id, username: username ?? '' };
-  if (event.user?.id || event.user?.username) return event.user;
-  return undefined;
-};
 
 const sameUser = (candidate: ChatUser, target: Partial<ChatUser>): boolean => {
   if (target.id && candidate.id) return candidate.id === target.id;
@@ -150,15 +141,14 @@ const applyMutation = (
       sameChannel(entry.event, event) && entry.event.message?.id === messageId);
   }
 
-  if (reason === 'chat-clear') {
-    return markDeleted(entries, event, reason, (entry) => sameChannel(entry.event, event));
-  }
+  const matchesScope = (entry: ChatTimelineEntry): boolean =>
+    sameChannel(entry.event, event) && (!isChatClear(reason) || entry.event.timestamp <= event.timestamp);
+  if (reason === 'chat-clear') return markDeleted(entries, event, reason, matchesScope);
 
-  const target = targetUserFrom(event);
-  if (!target) return [...entries];
+  const target = moderationTarget(event);
+  if (!target.id && !target.username) return [...entries];
   return markDeleted(entries, event, reason, (entry) =>
-    sameChannel(entry.event, event) &&
-    Boolean(entry.event.message?.user && sameUser(entry.event.message.user, target)));
+    matchesScope(entry) && Boolean(entry.event.message?.user && sameUser(entry.event.message.user, target)));
 };
 
 const insertByTimestamp = (

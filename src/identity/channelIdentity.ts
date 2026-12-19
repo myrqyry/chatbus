@@ -77,11 +77,10 @@ export function sameMessageKey(a: MessageKey, b: MessageKey): boolean {
 }
 
 /**
- * A moderation visibility window: messages from `userId` in `channel` whose
- * upstream timestamp falls inside [fromMs, toMs] are hidden. Timeout events
- * produce a bounded window; bans and clears produce an open-ended window
- * (`toMs` omitted). This lets visibility be computed from state rather than by
- * mutating each event, so late/out-of-order deliveries are still classified.
+ * A moderation visibility window. `fromMs` records the moderation timestamp.
+ * For timeouts and bans, it is the lower bound; timeouts can also have an end.
+ * For room and user clears, it is an inclusive upper cutoff instead: chat
+ * sent after the clear stays visible, even if it arrives before the clear.
  */
 export interface DeletionWindow {
   reason: 'user-timeout' | 'user-ban' | 'chat-clear-user' | 'chat-clear';
@@ -99,6 +98,17 @@ const dataString = (event: ChatEvent, key: string): string | undefined => {
   return typeof data?.[key] === 'string' ? data[key] as string : undefined;
 };
 
+export const moderationTarget = (event: ChatEvent): { id?: string; username?: string } => {
+  const id = dataString(event, 'targetUserId');
+  const username = dataString(event, 'targetUsername');
+  // Missing fields in an explicit target do not belong to the event actor.
+  if (id !== undefined || username !== undefined) return { id, username };
+  return { id: event.user?.id, username: event.user?.username };
+};
+
+export const isChatClear = (reason: string): boolean =>
+  reason === 'chat-clear' || reason === 'chat-clear-user';
+
 export const timelineDeletionWindow = (
   event: ChatEvent,
 ): DeletionWindow | undefined => {
@@ -110,10 +120,7 @@ export const timelineDeletionWindow = (
     undefined;
   if (!reason) return undefined;
 
-  const targetId = dataString(event, 'targetUserId') ??
-    (event.user?.id || event.user?.username ? event.user?.id : undefined);
-  const targetUsername = dataString(event, 'targetUsername') ??
-    (event.user?.id || event.user?.username ? event.user?.username : undefined);
+  const { id: targetId, username: targetUsername } = moderationTarget(event);
 
   if (reason === 'chat-clear') {
     return {
@@ -159,7 +166,7 @@ export function deletionWindowMatches(
 ): boolean {
   if (window.platform !== platform) return false;
   if (window.channel && !sameChannelIdentity(window.channel, channel)) return false;
-  if (timestamp < window.fromMs) return false;
+  if (isChatClear(window.reason) ? timestamp > window.fromMs : timestamp < window.fromMs) return false;
   if (window.toMs !== undefined && timestamp > window.toMs) return false;
   if (window.reason === 'chat-clear') return true;
   if (window.userId && userId) return window.userId === userId;

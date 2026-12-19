@@ -66,6 +66,42 @@ describe('7TV live snapshot safety', () => {
     vi.unstubAllGlobals();
   });
 
+  it('does not unsubscribe a personal emote set regranted during an in-flight revoke', async () => {
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes('/users/twitch/123')) {
+        return Response.json({ user: { id: 'host' }, emote_set: { id: 'channel-set' } });
+      }
+      if (url.includes('/emote-sets/')) return Response.json({ emotes: [activeEmote('e1', 'Personal')] });
+      return new Response('{}', { status: 404 });
+    }));
+    const connection = await connectSevenTvLive({ platform: 'twitch', platformUserId: '123' });
+    try {
+      const socket = MockWebSocket.instances[0]!;
+      socket.emitOpen();
+      socket.emitMessage({ op: 1, d: { heartbeat_interval: 25_000, session_id: 'session-1', subscription_limit: 100 } });
+      const send = (type: 'entitlement.create' | 'entitlement.delete') => socket.emitMessage({
+        op: 0, d: { type, body: { object: {
+          kind: 'EMOTE_SET', ref_id: 'personal-set',
+          user: { id: 'viewer7tv', connections: [{ id: 'viewer', platform: 'TWITCH' }] },
+        } } },
+      });
+      const frames = () => socket.sent.map((packet) => JSON.parse(packet))
+        .filter((packet) => packet.d?.condition?.object_id === 'personal-set');
+      send('entitlement.create');
+      await vi.waitFor(() => expect(connection.personalEmotes('viewer').Personal).toBeDefined());
+      expect(frames().map((packet) => packet.op)).toEqual([35]);
+      send('entitlement.delete');
+      send('entitlement.create');
+      await vi.waitFor(() => expect(connection.personalEmotes('viewer').Personal).toBeDefined());
+      expect(frames().map((packet) => packet.op)).toEqual([35]);
+      send('entitlement.delete');
+      await vi.waitFor(() => expect(frames().map((packet) => packet.op)).toEqual([35, 36]));
+    } finally {
+      connection.close();
+    }
+  });
+
   it('rejects startup before opening EventAPI when the initial emote-set snapshot fails', async () => {
     const onError = vi.fn();
     vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {

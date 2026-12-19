@@ -19,8 +19,8 @@ connection.onEvent = (event) => {
 
 - `message-delete` marks the matching message deleted.
 - `user-timeout` and `user-ban` mark matching messages from that user in the same platform/channel.
-- Twitch `chat-clear-user` system events mark that user's existing messages deleted.
-- Twitch `chat-clear` system events mark all existing messages in that channel deleted.
+- Twitch `chat-clear-user` system events delete the target user's messages sent at or before the clear. Explicit target IDs/logins are kept separate from the moderator's identity.
+- Twitch `chat-clear` system events delete messages sent in that channel at or before the clear. Late deliveries from before either kind of clear are still hidden; messages sent afterward stay visible.
 
 Deleted entries remain in `snapshot()` with deletion metadata so applications can animate removals, inspect moderation history, or reproduce bugs. `visibleEvents()` returns the non-deleted feed.
 
