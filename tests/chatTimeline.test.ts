@@ -338,3 +338,30 @@ describe('chat clear replay bounds', () => {
     ]);
   });
 });
+
+describe('ChatTimeline pending-state boundaries', () => {
+  const scope = { platform: 'twitch', channelId: 'scope' } as const;
+  const message = (messageId: string, timestamp: number) =>
+    createTestMessageEvent({ ...scope, messageId, timestamp });
+  const deletion = (messageId: string) => createTestChatEvent('message-delete', {
+    ...scope, timestamp: 20, data: { messageId },
+  });
+
+  it('does not reserve a deletion after applying it to a present target', () => {
+    const timeline = new ChatTimeline({ limit: 1 });
+    timeline.applyMany([message('same-id', 10), deletion('same-id')]);
+    expect(timeline.snapshot()[0]?.deleted).toBe(true);
+    timeline.applyMany([message('evict', 30), message('same-id', 40)]);
+    expect(timeline.visibleEvents().map(event => event.message?.id)).toEqual(['same-id']);
+  });
+
+  it('does not carry unseen deletes or clear windows through clear()', () => {
+    const timeline = new ChatTimeline();
+    timeline.applyMany([deletion('unseen'), createTestChatEvent('system', {
+      ...scope, timestamp: 20, data: { kind: 'chat-clear' },
+    })]);
+    timeline.clear();
+    timeline.applyMany([message('unseen', 30), message('older', 10)]);
+    expect(timeline.visibleEvents().map(event => event.message?.id)).toEqual(['older', 'unseen']);
+  });
+});

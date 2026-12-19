@@ -246,8 +246,11 @@ export class ChatTimeline {
   }
 
   private ingest(event: ChatEvent): void {
-    if (event.type === 'message-delete' && dataString(event, 'messageId') &&
-      (eventChannelId(event) || eventChannelName(event))) {
+    const targetMessageId = event.type === 'message-delete' ? dataString(event, 'messageId') : undefined;
+    if (targetMessageId && (eventChannelId(event) || eventChannelName(event)) &&
+      !this.entries.some((entry) =>
+        entry.event.message?.id === targetMessageId && sameChannel(entry.event, event))) {
+      // Only remember unseen deletes; a present target consumes the deletion now.
       this.pendingMessageDeletes.push(event);
       if (this.pendingMessageDeletes.length > this.limit * 2) {
         this.pendingMessageDeletes.shift();
